@@ -31,7 +31,9 @@ function activityRow(activity: CampusActivity, place: string, day: number) {
   icon.classList.add('icon')
   icon.setAttribute('aria-hidden', 'true')
   const use = document.createElementNS(icon.namespaceURI, 'use')
-  use.setAttribute('href', '#i-' + activity.kind)
+  const iconId = { lecture: 'campus', 'reading-club': 'book', 'running-club': 'walk',
+    concert: 'concert', drink: 'drink', exhibition: 'exhibition' }[activity.kind]
+  use.setAttribute('href', '#i-' + iconId)
   icon.append(use)
   const title = document.createElement('strong')
   title.textContent = activity.title

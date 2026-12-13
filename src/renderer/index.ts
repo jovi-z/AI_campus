@@ -1,5 +1,5 @@
 import type { Atlas, MapDocument } from 'town-shared/mapDocument'
-import { CONCERT_STAGE, type CampusActivity } from 'town-shared/activities'
+import { CONCERT_STAGE, meetingSigns, type CampusActivity } from 'town-shared/activities'
 import type { CampusWeather, ResidentEntry, VillagerLook } from 'town-shared/protocol'
 import { lookKey } from 'town-shared/portraits'
 import { el } from 'town-shared/svg'
@@ -177,6 +177,8 @@ export class TownMap {
   private poseVerb(member: ResidentEntry['member'], locale: string) {
     // Furniture may already be reserved while a guest is on the way.
     // Only the actual action verb signals the start of a shared practice.
+    if (member.verb === '听讲座') return '上课'
+    if (member.verb === '跑团慢跑') return '跑步锻炼'
     if (member.verb !== '参加活动') return member.verb
     // 道具动作会强制面向镜头。歌会观众按实际朝向看舞台。
     if (member.faceToward) return undefined
@@ -306,10 +308,10 @@ export class TownMap {
       return
     }
     this.stopWatching(true)
-    if (activity.kind === 'concert') {
+    if (activity.kind === 'concert' || activity.kind === 'running-club') {
       this.peek.pin(null)
       this.hd.setAngles(41, 0, true)
-      const [x, y] = CONCERT_STAGE
+      const [x, y] = activity.kind === 'concert' ? CONCERT_STAGE : meetingSigns['running-club']
       // 竖屏优先保留舞台和听众，横屏可同时看到跑道入口。
       const half = this.container.clientWidth < this.container.clientHeight ? 370 : 555
       this.camera.frameArea({ x: x - half, y: y - 520, width: half * 2, height: 990 })

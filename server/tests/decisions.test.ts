@@ -147,6 +147,7 @@ test('legacy clock restores witnessed facts and chat stage, resets daily logs an
     summary: '聊到座位', lines: [b.name + '：你坐吧。'] })
   for (let i = 0; i < 20; i++) await engine.stepTick()
   const original = engine.students[0].knownFacts
+  const optionsBeforeRestart = engine.students[0].activityOptions?.map(o => o.id)
   assert.ok(original?.length)
   engine.dispose()
   const file = join(stateDir, 'clock.json')
@@ -161,7 +162,7 @@ test('legacy clock restores witnessed facts and chat stage, resets daily logs an
   assert.equal(s.persona?.initiative, 0)
   assert.equal(s.persona?.observation, a.observation)
   assert.deepEqual(s.perceptions, [])
-  assert.deepEqual(s.activityOptions, [])
+  assert.deepEqual(s.activityOptions?.map(o => o.id), optionsBeforeRestart)
   assert.deepEqual(knownPeer(restored.memory, a.id, b.id), { count: 1 })
   assert.equal(s.goals?.length, 1)
   await restored.startRecording()

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { CONCERT_STAGE, type CampusActivity } from 'town-shared/activities'
-import { gallery, marquee, menu, photograph, sign } from './activityArt'
+import { activityKinds, CONCERT_STAGE, meetingSigns, type CampusActivity } from 'town-shared/activities'
+import { gallery, marquee, meeting, menu, photograph, sign } from './activityArt'
 import type { LightMap, LightSource } from './lightmap'
 import { Kit } from './propKit'
 import { kitMeshes } from './propModels'
@@ -131,12 +131,13 @@ export class ActivityProps {
 
   update(activities: readonly CampusActivity[]) {
     let changed = false
-    for (const kind of ['concert', 'drink', 'exhibition'] as const) {
+    for (const kind of activityKinds) {
       const a = activities.find(item => item.kind === kind)
       let set = this.sets.get(kind)
       if (!set) {
         if (!a) continue
-        set = { display: kind === 'concert' ? this.stage() : this.venue(a) }
+        set = { display: kind === 'concert' ? this.stage() :
+          kind === 'drink' || kind === 'exhibition' ? this.venue(a) : this.notice(kind) }
         this.sets.set(kind, set)
       }
       const key = a && [a.title, a.phase, a.remaining === 0].join('/')
@@ -221,6 +222,16 @@ export class ActivityProps {
       if (a) repaint(a)
       this.animate = live ? move : undefined
       this.lightmap.setEnabled(this.lights, live)
+    }
+  }
+
+  private notice(kind: keyof typeof meetingSigns): Display {
+    const [x, z] = meetingSigns[kind]
+    const board = this.model(this.outdoor, k => easel(k, 168, 108), x, z)
+    const repaint = sign(board, 0, 86, 10, 168, 108, meeting)
+    return activity => {
+      board.visible = activity?.phase === 'announced' || activity?.phase === 'live'
+      if (activity && board.visible) repaint(activity)
     }
   }
 

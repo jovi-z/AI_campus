@@ -1,8 +1,9 @@
-import { CONCERT_STAGE, type ActivityOption, type CampusActivity, type Perception } from '../../src/shared/activities'
+import { CONCERT_STAGE, meetingSigns, type ActivityOption, type CampusActivity, type Perception } from '../../src/shared/activities'
 import type { StudentFrame } from '../../src/shared/protocol'
 import type { KnownFact, StudentKernelSnapshot as Student } from '../../src/shared/simContracts'
 import { logDecision } from '../decisions'
-import { classroom, description, expired, plaza, venues, windowOf,
+import type { EnvironmentMemory } from '../memoryStore'
+import { activitiesAt, calendar, description, expired, freshEnvironment, plaza, postedAt, venues, windowOf,
   type EnvironmentState } from './calendar'
 
 type Location = Pick<StudentFrame, 'position' | 'locale'>
@@ -11,6 +12,8 @@ const soldSign = '咖啡厅门口的牌子上写着，今天的限定饮品已�
 
 const signs: Record<CampusActivity['kind'], [number, number, number]> = {
   concert: [...CONCERT_STAGE, 580], drink: [3974, 3104, 190], exhibition: [3900, 1012, 190],
+  lecture: [...meetingSigns.lecture, 165], 'reading-club': [...meetingSigns['reading-club'], 165],
+  'running-club': [...meetingSigns['running-club'], 205],
 }
 
 /** Only the visible/audible clue is matched to interests. Seeing scaffolding
@@ -23,6 +26,9 @@ function affinity(s: Student, text: string) {
     [/摄影|照片|展板|画框/, /摄影|速写|采光|建筑|照片|艺术|漫步/],
     [/柜台|饮品|拿铁|咖啡|新品/, /饮品|拿铁|咖啡|甜品|美食|熬夜|读书/],
     [/舞台|灯光|布景/, /建筑|规划|采光|灯光|草图/],
+    [/讲座|窗户|建筑/, /建筑|规划|采光|草图|速写/],
+    [/读书|共读|书签/, /读书|阅读|文学|写作|诗/],
+    [/跑团|慢跑|热身/, /跑步|慢跑|运动|篮球|足球|健身/],
   ].some(([clue, interest]) => clue.test(text) && interest.test(profile))
 }
 
@@ -62,6 +68,15 @@ function cues(a: CampusActivity, day: number, tick: number, point: Location): Cu
     else add('check', 'sound', '操场那边有人在用麦克风试音。', 46)
   }
   if (!(atVenue || outside && distance <= radius)) return result
+  if (a.kind === 'lecture' || a.kind === 'reading-club' || a.kind === 'running-club') {
+    const live = atVenue && a.phase === 'live'
+    const [poster, scene] = {
+      lecture: ['教学楼门口贴了张画着窗户的讲座海报。', '一层有人在投影幕前讲解建筑的窗户。'],
+      'reading-club': ['图书馆门口的共读海报上夹着彩色书签。', '窗边围坐着几个人，正在轮流读书。'],
+      'running-club': ['操场边竖起一块慢跑招募牌。', '一群人在操场上跟着领队热身慢跑。'],
+    }[a.kind]
+    add(live ? 'scene' : 'poster', 'sight', live ? scene : poster, live ? 75 : 38)
+  }
   if (a.kind === 'concert' && a.phase === 'announced') add('banner', 'sight', '操场边多了一块彩色的活动预告牌。', 40)
   if (a.kind === 'concert' && a.phase === 'setup') add('stage', 'sight', '操场草坪上搭起了舞台，旁边摆着音箱。', 57)
   if (a.kind === 'concert' && a.phase === 'live') add('lights', 'sight', '操场的舞台亮起了灯，有人在台上唱歌。', 77)
@@ -86,13 +101,13 @@ function remember(s: Student, entry: Perception, result: string) {
 }
 
 function addOption(s: Student, option: ActivityOption) {
-  if (option.interest < 50) return false
+  if (option.action === 'inspect_activity' && option.interest < 50) return false
   const options = s.activityOptions ??= []
-  const existing = options.find(o => o.locale === option.locale)
-  if (existing?.action === 'join_activity' && option.action === 'inspect_activity') return false
-  if (existing && existing.action === option.action && existing.interest >= option.interest) return false
-  s.activityOptions = [...options.filter(o => o.locale !== option.locale), option]
-    .sort((a, b) => b.interest - a.interest).slice(0, 3)
+  // A venue can host several events. Keep every confirmed window, even if
+  // the student happens to be tired at the moment of reading the notice.
+  const existing = options.find(o => o.id === option.id)
+  if (existing && existing.interest >= option.interest) return false
+  s.activityOptions = [...options.filter(o => o.id !== option.id), option].sort((a, b) => b.interest - a.interest)
   return true
 }
 
@@ -147,7 +162,7 @@ export function senseEnvironment(s: Student, state: EnvironmentState, day: numbe
       soldOut(s, a, day, tick, point.locale)
       continue
     }
-    const known = s.knownFacts?.find(f => f.id === a.id && f.status !== 'heard')
+    const known = s.knownFacts?.find(f => f.id === a.id && f.status !== 'heard' && f.activity)
     const check = !known && investigate(s, day, tick, a.locale, score)
     remember(s, { day, tick, key: cue.key, locale: cue.locale, text: cue.text, sense: cue.sense, interest: score, processed: false },
       check ? '有空时去现场看看' : '继续原来的安排')
@@ -156,7 +171,7 @@ export function senseEnvironment(s: Student, state: EnvironmentState, day: numbe
 
 /** An explicit inspection, a complete poster or a shop menu can confirm the
  * exact advertised hours. A passive observation never calls this for a live event. */
-export function readActivity(s: Student, a: CampusActivity, day: number, tick: number, locale = a.locale) {
+export function readActivity(s: Student, a: CampusActivity, day: number, tick: number, locale = a.locale, restoring = false) {
   const facts = s.knownFacts ??= []
   const index = facts.findIndex(f => f.id === a.id)
   const old = facts[index]
@@ -165,8 +180,8 @@ export function readActivity(s: Student, a: CampusActivity, day: number, tick: n
   const fact: KnownFact = { id: a.id, kind: 'activity', title: a.title, content, locale: a.locale,
     day, tick, status: old?.status === 'heard' || old?.status === 'verified' ? 'verified' : 'direct',
     sourceId: a.id, sourceDay: day, hops: 0, ...(!cancelled && { activity: windowOf(a) }) }
-  s.activityOptions = s.activityOptions?.filter(o => o.locale !== a.locale || !cancelled && o.action === 'join_activity')
-  if (old && old.content === content && old.status !== 'heard') {
+  s.activityOptions = s.activityOptions?.filter(o => o.action === 'inspect_activity' ? o.locale !== a.locale : !cancelled || o.id !== a.id)
+  if (old && old.content === content && old.status !== 'heard' && old.sourceId === a.id) {
     if (a.remaining === 0) soldOut(s, a, day, tick, locale)
     return
   }
@@ -175,6 +190,7 @@ export function readActivity(s: Student, a: CampusActivity, day: number, tick: n
   const score = interest(s, a.title + content, false, a.id)
   const added = !cancelled && !expired(a, day, tick) && addOption(s, { id: a.id, title: a.title, locale: a.locale,
     ...windowOf(a), action: 'join_activity', interest: score })
+  if (restoring) return
   remember(s, { key: a.id + '/notice', sense: 'notice', locale, day, tick,
     text: a.title + ' · ' + content, interest: score, processed: false },
     cancelled ? '已撤下原来的意向' : added ? '记下开放时间，有空时参加' : '暂时不另作安排')
@@ -184,11 +200,54 @@ export function readActivity(s: Student, a: CampusActivity, day: number, tick: n
 }
 
 export function recordVisit(s: Student, a: CampusActivity, day: number, tick: number, text: string, success: boolean) {
-  s.activityOptions = s.activityOptions?.filter(o => o.locale !== a.locale)
+  s.activityOptions = s.activityOptions?.filter(o => o.id !== a.id)
   remember(s, { key: a.id + '/visit', sense: 'experience', text, locale: a.locale, day, tick,
     interest: interest(s, a.title), processed: false }, success ? '已参加' : '未能参加')
 }
 
 export function inspectable(a: CampusActivity, locale: string) {
-  return a.locale === locale || locale === plaza && a.kind !== 'drink' || locale === classroom && a.kind === 'exhibition'
+  return a.locale === locale || postedAt(a, locale)
+}
+
+/** Old clocks can lack the personal knowledge array. Reconstruct an exact
+ * window only when the student's own archive contains its published ID. */
+export function restoreNotices(s: Student, event: EnvironmentMemory) {
+  const { eventId, details, day, tick, locale } = event
+  if (eventId === 'join_activity') {
+    s.activityOptions = s.activityOptions?.filter(o => o.id !== details.activityId)
+    return
+  }
+  const ids = eventId === 'inspect_activity' && Array.isArray(details.notices) ? details.notices :
+    eventId === 'read_bulletin_board' && Array.isArray(details.posts) ?
+      details.posts.flatMap(p => p?.id?.startsWith('notice-') ? [p.id.slice(7)] : []) : []
+  if (!ids.length) return
+  const state = freshEnvironment(day)
+  state.cancelled = event.summary.includes('今天的操场歌会因天气取消')
+  for (const a of activitiesAt(state, day, tick)) {
+    if (!ids.includes(a.id) || !inspectable(a, locale) || expired(a, day, tick)) continue
+    readActivity(s, a, day, tick, locale, true)
+  }
+}
+
+const legacyPost = new Map([
+  ['plaza_bulletin_board/initial/0', 'reading-club'], ['plaza_bulletin_board/initial/1', 'running-club'],
+  ['lecture_bulletin/initial/0', 'lecture'],
+])
+
+/** Earlier posters supplied no end time. Retain the original text but do not
+ * synthesize a visit option, a new source or a current-week announcement. */
+export function migrateSeedNotices(s: Student) {
+  const known = s.knownFacts ?? []
+  const ids = new Set(known.map(f => f.id))
+  s.knownFacts = known.filter(f => {
+    const kind = f.kind === 'bulletin' && legacyPost.get(f.sourceId)
+    if (!kind) return true
+    const edition = calendar(f.day).find(a => a.kind === kind)
+    if (!edition || ids.has(edition.id)) return false
+    f.kind = 'activity'
+    f.id = edition.id
+    if (f.status !== 'heard') f.locale = edition.locale
+    ids.add(f.id)
+    return true
+  })
 }

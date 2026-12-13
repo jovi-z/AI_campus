@@ -74,6 +74,23 @@ export function menu(c: Brush, a: CampusActivity) {
   caption(c, state, 81, 84, 25, sold ? '#ff977f' : melon, 148)
 }
 
+/** 社团与讲座共用活动立牌，开放时翻到现场面。 */
+export function meeting(c: Brush, a: CampusActivity) {
+  const live = a.phase === 'live'
+  const running = a.kind === 'running-club'
+  const lecture = a.kind === 'lecture'
+  c.fillStyle = running ? '#8e4337' : lecture ? '#284d6a' : '#376050'
+  c.fillRect(0, 0, 168, 108)
+  c.fillStyle = live ? melon : jade
+  c.fillRect(8, 8, 152, 5)
+  c.fillRect(8, 95, 152, 5)
+  const title = lecture ? '一扇窗的四季' : running ? '校园跑团' : '周末读书会'
+  caption(c, title, 84, 39, 23, cream, 152)
+  const status = live ? lecture ? '讲座进行中' : running ? '队伍出发' : '窗边共读' :
+    weekday(a.day) + ' ' + Math.floor(a.startTick / 6) + ':00'
+  caption(c, status, 84, 73, 20, live ? melon : jade, 148)
+}
+
 /** 摄影展里的湖畔小景，从日出到黄昏。 */
 export function photograph(index: number) {
   return (c: Brush) => {

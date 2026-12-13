@@ -40,7 +40,7 @@ function fixture() {
 test('a poster travels only in spoken excerpts for at most two hops and reading the right board verifies it', () => {
   const { students: [a, b, c, d], finish } = fixture()
   ensureGoals(b, 1, 45, [])
-  finish(a, step(read, classroom, 55))
+  finish(a, step('post_campus_bulletin', plaza, 55, 1, { title: '校园采风', content: '周四晚七点，广场集合。' }))
   const original = shareableFacts(a, 1)[0]
   assert.equal(original.status, 'direct')
   assert.equal(shareableFacts(b, 1).length, 0)
@@ -63,12 +63,12 @@ test('a poster travels only in spoken excerpts for at most two hops and reading 
   assert.equal(d.goals, undefined)
   const target = b.goals![1]
   assert.equal(target.kind, 'opportunity')
-  assert.equal(target.locale, classroom)
+  assert.equal(target.locale, plaza)
   assert.equal(target.factId, original.id)
-  finish(b, step(read, plaza, 61))
+  finish(b, step(read, classroom, 61))
   assert.equal(target.status, 'pending')
-  finish(b, step(read, classroom, 63))
-  finish(b, step(read, classroom, 63))
+  finish(b, step(read, plaza, 63))
+  finish(b, step(read, plaza, 63))
   assert.equal(target.status, 'completed')
   const [verified] = b.knownFacts!.filter(f => f.id === original.id)
   assert.equal(verified.content, original.content)

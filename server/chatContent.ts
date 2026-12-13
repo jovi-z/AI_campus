@@ -2,6 +2,7 @@ import { hobbyActions, hobbyFromText, interestsOf, type HobbyId } from '../src/s
 import type { KnownFact, StudentKernelSnapshot as Student } from '../src/shared/simContracts'
 import { cafe, classroom, field, library, plaza } from './environment/calendar'
 import type { EnvironmentMemory } from './memoryStore'
+import { completedMeal, mealGap } from './meals'
 import { disclosures, reactToFact } from './socialChoices'
 import type { ActiveChatSession } from './socialStore'
 
@@ -26,11 +27,11 @@ function onTopic(f: KnownFact, text: string, locale: string) {
   if (/摄影展|照片展|看展|展板/.test(text)) return f.kind === 'activity' && f.locale === library
   if (/歌会|听现场|演出/.test(text)) return f.kind === 'activity' && f.locale === field
   const notice = text.match(/讲座|读书会|跑团/)
-  if (notice) return f.kind === 'bulletin' && f.title.includes(notice[0])
+  if (notice) return (f.kind === 'bulletin' || f.kind === 'activity') && f.title.includes(notice[0])
   if (/公告|告示|海报|通知|招募|招新/.test(text)) return (f.kind === 'bulletin' || f.kind === 'activity') && f.locale === locale
   if (/看.*书|借.*书|读.*书|哪本|书名|书单|这本书/.test(text)) return f.kind === 'book'
-  if (/课程|哪门课|什么课|啥课|课上|门课|课.*讲了/.test(text)) return f.kind === 'course'
-  if (/吃什么|吃的什么|吃啥|吃了什么|什么菜|点的啥|点了什么|推荐.*吃|推荐.*菜/.test(text)) {
+  if (/课程|哪门|什么课|啥课|课上|门课|课.*讲了/.test(text)) return f.kind === 'course'
+  if (/吃什么|吃的什么|吃啥|吃了什么|什么菜|点的啥|点了什么|推荐.*吃|推荐.*菜|吃[的了].*哪个窗口|吃得怎么样/.test(text)) {
     return locale === cafe && !/食堂/.test(text) ? f.kind === 'activity' && f.locale === cafe : f.kind === 'dish'
   }
   if (/新活动|有什么活动|校园活动/.test(text)) return f.kind === 'activity'
@@ -64,9 +65,28 @@ export function conversationFacts(chat: ActiveChatSession, s: Student, peer: Stu
     .slice(0, 3).map(row => row.f)
 }
 
-function personalAnswer(s: Student, question: string, experiences: readonly EnvironmentMemory[] = []) {
+function personalAnswer(s: Student, question: string, experiences: readonly EnvironmentMemory[] = [], day?: number, tick?: number) {
   if (nameQuestion.test(question)) return '我叫' + s.name + '。'
   if (majorQuestion.test(question)) return '我读' + s.major + '。'
+  if (day !== undefined && tick !== undefined) {
+    const recent = experiences.filter(e => e.day === day && e.tick <= tick).sort((a, b) => b.tick - a.tick)
+    if (/哪门|什么课|啥课|哪节课/.test(question)) {
+      const course = s.knownFacts?.filter(f => f.kind === 'course' && f.status !== 'heard' &&
+        f.day === day && f.tick <= tick && tick - f.tick <= 3).sort((a, b) => b.tick - a.tick)[0]
+      if (course) return '我刚上的是《' + course.title + '》。'
+    }
+    const meal = recent.find(e => completedMeal(e, day, tick) && tick - e.tick < mealGap)
+    if (meal && /吃完|吃过|吃饭了|吃了没|吃的|吃了什么|吃啥|吃什么|吃得|点的|点了|哪个窗口|哪家|饿不饿/.test(question)) {
+      const dish = meal.details.dish
+      const answer = typeof dish === 'string' ? '我吃的是' + dish + '。' : '我刚吃完。'
+      return /窗口|哪家/.test(question) ? '窗口没留意，' + answer : answer
+    }
+    if (/书.*找[着到]|找[着到].*书|资料.*找[着到]/.test(question)) {
+      const visit = recent.find(e => e.eventId === 'study_in_library')
+      if (visit?.details.searchMiss) return '这次没找到合适的。'
+      if (visit && !visit.details.book) return '我去自习了，没借书。'
+    }
+  }
   if (/跑/.test(question) && /多久|多长时间|多少分钟|几分钟/.test(question)) {
     const run = experiences.filter(e => e.eventId === 'jog_at_sports_field' &&
       (!e.details.status || e.details.status === 'completed')).at(-1)
@@ -93,11 +113,9 @@ function answerSign(s: Student) {
     ? '看了，你想知道上面写的什么吗？' : '还没看清，上面写了什么呀？'
 }
 
-/** The first response may acknowledge a sign, but disclosing a specific
- * announcement must wait for the checked share_information tool. */
-export function localAnswer(s: Student, opening: string, fallback: string, experiences?: readonly EnvironmentMemory[]) {
+export function localAnswer(s: Student, opening: string, fallback: string, experiences?: readonly EnvironmentMemory[], day?: number, tick?: number) {
   if (sign.test(opening) && questions.test(opening)) return answerSign(s)
-  return personalAnswer(s, opening, experiences) ?? fallback
+  return personalAnswer(s, opening, experiences, day, tick) ?? fallback
 }
 
 type Introduction = { name?: string; major?: string; count: number }
@@ -154,12 +172,12 @@ export function localReplyLine(chat: ActiveChatSession, s: Student, peer: Studen
   const text = last.text
   if (/还(?:看|读)过.*书/.test(text)) return '最近就这本印象最深。'
   const shortRequest = /借过|不打扰|挪|过一下|能让一下|能通到|先走|椅子|取餐|筷子/.test(lines[0].text)
-  const preserveTopic = /^(饭后散步|饭后|记笔记|课间|课后整理|活动散场|咖啡厅)$/.test(exchange[0])
+  const preserveTopic = /^(饭后散步|饭后|记笔记|课间|课后整理|活动散场|咖啡厅|建筑讲座|窗边读书会|周末读书会|跑团慢跑|跑团招新|摄影展)$/.test(exchange[0])
   const topics = shortRequest || preserveTopic ? undefined : followUps[locale]
   const follow = topics?.find(topic => topic.includes(text))
   if (follow && follow.indexOf(text) < follow.length - 1) return follow[follow.indexOf(text) + 1]
   if (questions.test(text)) {
-    const answer = personalAnswer(s, text, experiences)
+    const answer = personalAnswer(s, text, experiences, chat.day, tick)
     if (answer) return answer
     if (sign.test(text)) return room ? answerSign(s) : '我还没仔细看。'
   }

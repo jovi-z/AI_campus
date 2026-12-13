@@ -92,7 +92,7 @@ function recallsUnfulfilledRequest(memory: DayRecord, text: string) {
   const observed = new Set(memory.environmentMemories.flatMap(({ details }) =>
     [details.dish, details.drink, details.book].filter(nonempty)))
   return memory.todaySchedule.some(({ args }) =>
-    [args.meal_note, args.book_title, args.drink].filter(nonempty).some(value => {
+    [args.meal_note, args.requested_dish, args.book_title, args.requested_book, args.drink].filter(nonempty).some(value => {
       const item = value.match(/《([^》]+)》/)?.[1] ?? value.trim().replace(/^(?:我?想)?(?:吃|点|要|喝|来|读|翻|看)(?:一[份杯本碗]|点)?/, '')
       return item.length >= 2 && !observed.has(item) && text.includes(item)
     }))

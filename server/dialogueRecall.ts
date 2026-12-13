@@ -1,6 +1,7 @@
 import type { StudentPersona } from '../src/shared/students'
 import type { DialogueMemory, MemoryStore } from './memoryStore'
 import { unsupportedAttendance } from './activityEvidence'
+import { assumesSameLesson, classContext, meetingConflict, meetingsWith } from './socialEvidence'
 
 type Line = { speakerId: string; text: string }
 type Identity = Pick<StudentPersona, 'id' | 'name' | 'major'>
@@ -57,6 +58,66 @@ export function introduction(lines: readonly Line[], speaker: Identity) {
 const filler = /^(?:嗯|哦|好的?|行|没事|没关系|谢谢(?:啊)?|谢啦|不客气|那?我先走[了啦]|回头见|再见|嗯，怎么了|你好|嗨|又碰见了)[。！？?!…]*$/
 const question = /[？?]|吗$|呢$/
 
+// These are reported intentions, never an observation, a goal or a shareable fact.
+// Resolve "是我在找" against the question before the correction, not a new
+// subject the other speaker may have introduced in the intervening turn.
+const confirmation = /(?:^|[，,。])(?:确实|其实)?是我(?:在|要|想|得|的|负责)/
+const correction = /是你(?:在|要|想|的|负责)|你自己(?:在|要|想)/
+const project = /(?:[\u4e00-\u9fff]{2,6}的)?(?:资料|图鉴|草图|提纲|稿子|实验报告)|小?册子|新芽照片|算法题|找书/
+function topicOf(text: string) {
+  const phrase = text.match(project)?.[0]
+  return phrase === '找书' ? phrase : phrase?.replace(/^(?:上次|那份|那本|这份|我的|你的|我要|我在|整理|要找|去整理|份|找)+/, '')
+}
+type Report = { ownerId: string; topic: string; corrected: boolean; progress: string }
+export function personalReports(lines: readonly Line[]) {
+  const reports: Report[] = []
+  for (const [i, line] of lines.entries()) {
+    const prev = lines[i - 1], original = lines[i - 2]
+    const corrected = confirmation.test(line.text) && prev?.speakerId !== line.speakerId &&
+      original?.speakerId === line.speakerId && correction.test(prev.text)
+    const clause = line.text.split(/[？?]/)[0]
+    const own = /(?:我(?:还|也|正|最近|打算|正好)?(?:在|要|想|得|缺|还差|负责|正愁|打算|准备)|打算去|还差几张|我这边刚|我没找书)/.test(clause)
+    const answer = prev && prev.speakerId !== line.speakerId && /找着|找到|补上|做完/.test(prev.text) &&
+      /^(?:还没|没呢|没有|找到了|补上了)/.test(line.text)
+    const topic = corrected ? topicOf(original.text) ?? topicOf(prev.text) :
+      answer ? topicOf(prev.text) : own && !/[？?]/.test(line.text.split(/[。！]/)[0]) ? topicOf(clause) : undefined
+    if (!topic || topic === '资料' || topic === '稿子') continue
+    const progress = /没找书/.test(clause) ? '并没有找书' :
+      /还没|还差|未完成|没找到|还缺/.test(clause) ? '当时尚未完成' : '进展以本人后续说明为准'
+    reports.push({ ownerId: line.speakerId, topic, corrected, progress })
+  }
+  return reports
+}
+
+export function conversationHistory(memory: MemoryStore, selfId: string, peerId: string, day: number, tick: number) {
+  const roster = memory.roster(), self = roster.find(p => p.id === selfId), peer = roster.find(p => p.id === peerId)
+  const reports = new Map<string, Report & { day: number; tick: number }>()
+  const openings: string[] = []
+  let gaveName = false
+  if (self && peer) for (const row of memory.dialogues(selfId)) {
+    if (!row.peerIds.includes(peerId) || row.day > day || row.day === day && row.tick > tick) continue
+    const lines = archivedSpeech(row, self, peer)
+    gaveName ||= !!row.introductions?.some(i => i.studentId === selfId && i.name) || introduction(lines, self).name
+    if (lines[0]?.speakerId === selfId) openings.push(lines[0].text)
+    for (const report of personalReports(lines)) {
+      const prior = reports.get(report.topic)
+      if (prior?.corrected && !report.corrected && prior.ownerId !== report.ownerId) continue
+      reports.delete(report.topic)
+      reports.set(report.topic, { ...report, day: row.day, tick: row.tick })
+    }
+  }
+  return { reports: [...reports.values()].reverse(), openings: openings.slice(-3), gaveName }
+}
+
+export function reversesTask(line: string, selfId: string, reports: Report[]) {
+  if (!/找着|找到|补上|凑齐|弄完|做完|进展|怎么样了|搞定|画完/.test(line) ||
+    !/[？?]|了吗|了没/.test(line) || /我(?:在|要|打算|想|找|已经|还|的)|帮我/.test(line)) return false
+  if (/上次.*图书馆.*书.*找/.test(line) &&
+      !reports.some(r => r.ownerId !== selfId && r.topic === '找书' && r.progress !== '并没有找书')) return true
+  return reports.some(r => (r.ownerId === selfId || r.progress === '并没有找书') &&
+    (line.includes(r.topic) || r.topic === '找书' && /书.*找/.test(line)))
+}
+
 /** Keep the topic and a substantive reply, skipping pleasantries. The raw
  * transcript remains untouched in the handbook. */
 export function dialogueGist(lines: readonly Line[], selfId: string) {
@@ -82,6 +143,8 @@ export function dialogueGist(lines: readonly Line[], selfId: string) {
       !/^(?:我叫|我是|我读|我学|我也不太清楚|这个我也不太清楚|那?我先|回头见)/.test(l.text))
     if (last) selected.push(last)
   }
+  const correctionAt = content.findIndex((l, i) => i > 0 && confirmation.test(l.text) && correction.test(content[i - 1].text))
+  if (correctionAt > 0) selected.splice(0, selected.length, ...new Set([content[0], content[correctionAt - 1], content[correctionAt]]))
   return selected.map(l => {
     const self = l.speakerId === selfId
     const subject = self ? '我' : '对方'
@@ -96,9 +159,14 @@ export function dialogueGist(lines: readonly Line[], selfId: string) {
 
 export function recallDialogue(memory: MemoryStore, d: DialogueMemory, self: Identity | undefined, peer: Identity | undefined) {
   const lines = self && peer ? archivedSpeech(d, self, peer) : []
+  const meetings = self && peer ? meetingsWith(memory, self.id, peer.id, d.day, d.tick) : []
+  const different = self && peer && classContext(memory, self.id, peer.id, d.day, d.tick) === 'different'
   // A false first-person claim in an old recording is still only speech.
   // Never consult another student's private history to check their story.
-  const checked = lines.map((line, i) => line.speakerId === self?.id &&
+  const checked = lines.map((line, i) => different && assumesSameLesson(line.text)
+    ? { ...line, text: '聊到课堂笔记，当时上的课不同' }
+    : meetingConflict(meetings, d.day, line.text, lines.slice(0, i))
+    ? { ...line, text: '提到此前的约定，实际已见面' } : line.speakerId === self?.id &&
     unsupportedAttendance(memory, self.id, line.text, lines.slice(Math.max(0, i - 4), i), d.day, d.tick)
     ? { ...line, text: '曾提及活动，未确认参加' } : line)
   const gist = self && dialogueGist(checked, self.id)

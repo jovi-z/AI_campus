@@ -228,7 +228,10 @@ export function factExchange(s: Student, previous: DialogueMemory | undefined, d
       [library]: ['图书馆', '你最近去图书馆了吗？', '怎么，图书馆有活动？'],
       [field]: ['听歌', '你平时会去听现场吗？', '哪儿有演出呀？'],
     }
-    const lead = topics[fact.locale]
+    const lead: [string, string, string] = /跑团/.test(fact.title) ? ['跑团招新', '你喜欢跟人一起跑，还是自己跑？', '都行，怎么啦？'] :
+      /讲座/.test(fact.title) ? ['建筑讲座', '你会去听课外讲座吗？', '要看讲什么。'] :
+      /读书会/.test(fact.title) ? ['周末读书会', '你喜欢跟人聊最近读的书吗？', '有意思的就想聊聊。'] :
+      topics[fact.locale]
     if (lead) [exchange[0], exchange[1], exchange[2]] = lead
   }
   if (!previous) exchange[1] = '同学，' + exchange[1]

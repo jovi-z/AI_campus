@@ -1,8 +1,10 @@
 import type { DecisionEntry, StudentKernelSnapshot } from '../src/shared/simContracts'
 import { factSource } from '../src/shared/factSource'
+import { describeExperience } from '../src/shared/experience'
 import { needReminder } from '../src/shared/studentNeeds'
 import { attended } from './activityEvidence'
-import { archivedSpeech, introduction, recallDialogue } from './dialogueRecall'
+import { archivedSpeech, conversationHistory, introduction, recallDialogue } from './dialogueRecall'
+import { meetingsWith } from './socialEvidence'
 import type { DialogueMemory, MemoryStore } from './memoryStore'
 import type { Relationship } from './relationships'
 import { redactText } from './safeText'
@@ -81,7 +83,7 @@ export function currentContext(memory: MemoryStore, s: StudentKernelSnapshot, da
     || attended(e)
     || e.eventId === 'hobby_together' && e.details.status === 'completed'
     || e.eventId === 'attend_class' && Array.isArray(e.details.courses) && e.details.courses.length)
-  if (last) facts.push('今天 ' + when(last.tick) + ' 的实际经历：' + last.summary.replace(/\s+/g, ' ').slice(0, 90))
+  if (last) facts.push('今天 ' + when(last.tick) + ' 的实际经历：' + describeExperience(last).replace(/\s+/g, ' ').slice(0, 90))
   return { text: personalView(memory, s.id).mask(facts.join(' ')), justAte, mealEndTick: meal?.tick }
 }
 
@@ -139,12 +141,25 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
       p.locale === locale && p.day === day && p.tick <= tick && tick - p.tick < 3)
     if (cue) candidates.push({ priority: 1, day, tick: cue.tick, text: '刚才留意到（不猜详情） · ' + cue.text })
   }
+  if (peerId) {
+    for (const e of meetingsWith(memory, s.id, peerId, day, tick ?? 144).slice(0, 2)) {
+      const when = Math.floor(e.tick / 6) + ':' + String(e.tick % 6 * 10).padStart(2, '0')
+      candidates.push({ priority: -2, day: e.day, tick: e.tick,
+        text: '与眼前同学的约定结果（' + when + ' 记录）· ' + describeExperience(e) })
+    }
+    const history = conversationHistory(memory, s.id, peerId, day, tick ?? 144)
+    for (const report of history.reports.slice(0, 2)) {
+      candidates.push({ priority: -1, day: report.day, tick: report.tick,
+        text: (report.corrected ? '交谈中已纠正归属 · ' : '交谈自述 · ') +
+          (report.ownerId === s.id ? '我本人' : '对方') + '提及自己的事“' + report.topic + '”，' + report.progress })
+    }
+  }
   const sharedFacts = new Set<string>()
   for (const d of dialogues) {
     if (d.day > day || d.day === day && tick !== undefined && d.tick > tick) continue
     if (peerId && !d.peerIds.includes(peerId)) continue
     for (const id of d.sharedFactIds ?? []) sharedFacts.add(id)
-    const subject = peerId ? '与眼前同学' : '交谈'
+    const subject = peerId ? '与眼前同学的说法（未经核实）' : '交谈自述（未经核实）'
     // Resolve speakers only for the few records that reach the recall limit.
     candidates.push({ priority: peerId ? 0 : priority(d.locale), day: d.day, tick: d.tick,
       get text() { return subject + ' · ' + recall(d) } })
@@ -162,16 +177,20 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
   }
   for (const event of memory.experiences(s.id, day - 1)) {
     if (event.day > day || event.day === day && tick !== undefined && event.tick > tick) continue
+    if (event.details.appointmentId) {
+      if (!peerId) candidates.push({ priority: event.day === day ? 1 : priority(event.locale), day: event.day,
+        tick: event.tick, text: '约定结果 · ' + describeExperience(event) })
+      continue
+    }
     if (['read_bulletin_board', 'post_campus_bulletin', 'eat_at_canteen', 'dine_together', 'class_attendance',
       'initiate_chat', 'attend_class', 'inspect_activity'].includes(event.eventId)) continue
     const visited = attended(event)
     if (event.eventId === 'join_activity' && !visited) continue
-    if (peerId && (!visited && event.locale !== locale || event.details.appointmentId)) continue
+    if (peerId && !visited && event.locale !== locale) continue
     // Shelf reading already has a fact with the actual title. A requested
     // reading direction may differ from the book the student found.
-    if (event.eventId === 'study_in_library' && (event.details.book || !event.details.topic)) continue
-    const text = event.eventId === 'study_in_library' ? '在图书馆复习了' + event.details.topic
-      : visited ? '实际参加 · ' + event.summary : event.summary
+    if (event.eventId === 'study_in_library' && (event.details.book || !event.details.topic && !event.details.searchMiss)) continue
+    const text = (visited ? '实际参加 · ' : '执行记录 · ') + describeExperience(event)
     candidates.push({ priority: visited && sharedFacts.has(String(event.details.activityId)) ? 1 : priority(event.locale),
       day: event.day, tick: event.tick, text })
   }

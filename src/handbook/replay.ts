@@ -366,7 +366,8 @@ export function recordingHandbook(signal: AbortSignal, actions: {
       activityJump.hidden = !moments.length
       activityJump.replaceChildren(new Option('活动跳转', ''), ...moments.map(({ day, tick, activity: a }, i) => {
         const phase = a.phase === 'cancelled' ? '取消' : a.phase === 'setup' ? '搭台' : a.remaining === 0 ? '售罄' :
-          { concert: '演出', drink: '供应', exhibition: '展出' }[a.kind]
+          { concert: '演出', drink: '供应', exhibition: '展出', lecture: '开讲',
+            'reading-club': '共读', 'running-club': '开跑' }[a.kind]
         return new Option(dayTime(day, tick) + ' · ' + a.title + ' · ' + phase, String(i))
       }))
       bookmarks.hidden = !state.markers.length

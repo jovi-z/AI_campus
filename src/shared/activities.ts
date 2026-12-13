@@ -1,4 +1,12 @@
 export const CONCERT_STAGE = [4368, 1848] as const
+export const meetingSigns = {
+  lecture: [2568, 1032], 'reading-club': [4050, 1032], 'running-club': [4128, 2226],
+} as const
+export const activityKinds = ['concert', 'drink', 'exhibition', 'lecture', 'reading-club', 'running-club'] as const
+
+export function maxVisitSlots(id: string) {
+  return id.startsWith('lecture-') || id.startsWith('reading-club-') ? 6 : 4
+}
 
 /** The public scene is for the observer. A planner only receives personal options. */
 export interface ActivityWindow {
@@ -10,7 +18,7 @@ export interface ActivityWindow {
 
 export interface CampusActivity extends ActivityWindow {
   id: string
-  kind: 'concert' | 'drink' | 'exhibition'
+  kind: typeof activityKinds[number]
   title: string
   locale: string
   phase: 'announced' | 'setup' | 'live' | 'closed' | 'cancelled'

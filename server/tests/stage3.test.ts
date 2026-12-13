@@ -161,6 +161,85 @@ function current(engine: CampusSimulationEngine, id: string) {
 const turnToInvite = (id: string, turn: number) =>
   id === a && turn === 1 ? { name: 'propose_appointment', args: proposal } : undefined
 
+test('students can name shared coursework at opening, acceptance and follow-up without retry or re-teaching it', async t => {
+  const first = '刚上完《数据分析》，脑袋有点晕。', second = '我也上了《数据分析》。'
+  const { engine, requests } = await setup(t, { script: { rounds: 2, openingLine: first, greeting: second,
+    turn: id => ({ name: 'reply_chat', args: { text: id === a ? '数据分析那道题你听懂了吗？' : '还得再想想。' } }) } })
+  for (const s of engine.students.slice(0, 2)) {
+    s.knownFacts = [{ id: 'course:1:example', kind: 'course', title: '数据分析', content: '课堂练习',
+      locale: classroom, day: 1, tick: 53, sourceDay: 1, sourceId: 'example', status: 'direct', hops: 0 }]
+    engine.memory.recordEnvironment(s.id, { day: 1, tick: 53, eventId: 'class_attendance', locale: classroom,
+      summary: '课堂', details: { courseId: 'example', status: 'attended' } })
+  }
+  await engine.triggerEncounter(a, b)
+  assert.equal(requests.length, 4)
+  assert.match(requests[0].messages[1].content, /同一堂课/)
+  assert.deepEqual(engine.social.activeChatsFor(1)[0].lines.map(l => l.text),
+    [first, second, '数据分析那道题你听懂了吗？', '还得再想想。'])
+  for (const s of engine.students.slice(0, 2)) {
+    assert.equal(s.knownFacts!.length, 1)
+    assert.equal(s.knownFacts![0].status, 'direct')
+    assert.ok(!s.decisionLog?.some(d => d.fallback))
+  }
+})
+
+test('an accepted opening and a first answer teach only the words actually spoken', async t => {
+  const { engine, requests } = await setup(t, { script: { rounds: 1, openingLine: '我刚上了《数据分析》。',
+    greeting: '我刚读了《失眠者年鉴》。' } })
+  const [one, two] = engine.students
+  const source = { day: 1, tick: 53, sourceDay: 1, status: 'direct' as const, hops: 0 }
+  one.knownFacts = [{ ...source, id: 'course:1:data', kind: 'course', title: '数据分析',
+    content: '没有说出口的课题', locale: classroom, sourceId: 'class' }]
+  two.knownFacts = [{ ...source, id: 'book:失眠者年鉴', kind: 'book', title: '失眠者年鉴',
+    content: '在图书馆读过《失眠者年鉴》', locale: library, sourceId: 'book' }]
+  await engine.triggerEncounter(a, b)
+  assert.equal(requests.length, 2)
+  assert.ok(requests.every(r => !r.tools.includes('share_information')))
+  assert.deepEqual(one.knownFacts.map(f => f.status), ['direct', 'heard'])
+  assert.equal(one.knownFacts[1].content, '失眠者年鉴')
+  assert.equal(two.knownFacts[1].content, '数据分析')
+  assert.equal(two.knownFacts[1].fromId, a)
+  assert.equal(two.knownFacts[1].hops, 1)
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /没有说出口的课题/)
+  await engine.stepTick()
+  assert.deepEqual(engine.getStudentMemory(b).dialogueMemories.at(-1)?.sharedFactIds, ['course:1:data', 'book:失眠者年鉴'])
+})
+
+test('declining or guessing a book does not teach it, and a retry can answer without an unavailable tool', async t => {
+  const { engine, requests } = await setup(t, { script: { rounds: 2, openingLine: '你在看书吗？', greeting: '嗯。',
+    turn: (id, n) => ({ name: 'reply_chat', args: { text: id === b ? '我先走啦。' : n === 1 ? '我读过《没见过的书》。' : '有推荐吗？' } }) } })
+  await engine.triggerEncounter(a, b)
+  assert.match(requests[3].messages.at(-1)!.content, /一般描述/)
+  assert.doesNotMatch(requests[3].messages.at(-1)!.content, /分享工具/)
+  assert.equal(engine.social.activeChatsFor(1)[0].lines[2].text, '有推荐吗？')
+  assert.ok(!engine.students[1].knownFacts?.some(f => f.title === '没见过的书'))
+  const declined = await setup(t, { script: { decline: true, openingLine: '我刚上了《数据分析》。' } })
+  declined.engine.students[0].knownFacts = [{ id: 'course:1:a', kind: 'course', title: '数据分析', content: '课题',
+    locale: classroom, day: 1, tick: 53, sourceDay: 1, sourceId: 'a', status: 'direct', hops: 0 }]
+  await declined.engine.triggerEncounter(a, b)
+  assert.ok(!declined.engine.students[1].knownFacts?.some(f => f.title === '数据分析'))
+})
+
+test('actual appointments and separate classes correct the model without exposing a peer’s class', async t => {
+  const { engine, requests } = await setup(t, { script: { rounds: 2, openingLine: '刚才老师那段板书你记全了吗？', greeting: '你好。',
+    turn: (id, n) => ({ name: 'reply_chat', args: { text: id === b ? '回头见。' : n === 1 ? '早上没去成，操场边还好吗？' : '早晨去操场时风有点大。' } }) } })
+  for (const s of engine.students.slice(0, 2)) {
+    engine.memory.recordEnvironment(s.id, { day: 1, tick: 48, locale: 'outdoor_sports_field', eventId: 'exercise_or_walk_together',
+      summary: '一起完成了“去操场拍新芽”。', details: { appointmentId: 'old', status: 'completed', participantIds: pair } })
+    engine.memory.recordEnvironment(s.id, { day: 1, tick: 53, locale: classroom, eventId: 'class_attendance',
+      summary: '本人的课', details: { status: 'attended', courseId: s.id, courseName: s.id === a ? '甲的课' : '乙的私有课名' } })
+  }
+  await engine.triggerEncounter(a, b)
+  const prompt = requests[0].messages[1].content
+  assert.match(prompt, /不同课程/)
+  assert.doesNotMatch(prompt, /乙的私有课名|一起完成了/)
+  assert.match(prompt, /已在操场见面赴约.*原打算.*拍新芽/)
+  const lines = engine.social.activeChatsFor(1)[0].lines
+  assert.ok(!lines.some(l => /板书|没去成/.test(l.text)))
+  assert.equal(lines[2].text, '早晨去操场时风有点大。')
+  assert.ok(requests.some(r => r.messages.at(-1)?.content.includes('双方实际已在操场见面')))
+})
+
 test('an invented lecture visit is corrected before playback, and a spoken farewell ends the chat', async t => {
   const { engine, requests } = await setup(t, { script: {
     openingLine: '你看到讲座的公告了吗？', greeting: '你去听了吗？',
@@ -752,7 +831,11 @@ test('a live-registered activity appears in prompts, lands in two schedules, per
   for (const id of pair) {
     const peer = id === a ? b : a
     assert.equal(resumed.getRelationships()[id][peer].familiarity, before[id][peer].familiarity + 3)
-    assert.ok(resumed.getStudentMemory(id).environmentMemories.some(m => m.summary.includes(invite.title)))
+    const done = resumed.getStudentMemory(id).environmentMemories.find(m => m.details.appointmentId === appt.id)
+    assert.equal(done?.details.status, 'completed')
+    assert.equal(done?.details.plannedTitle, invite.title)
+    assert.match(done!.summary, /见面赴约/)
+    assert.ok(!done!.summary.includes(invite.title))
   }
 })
 
@@ -843,7 +926,10 @@ test('cancelling after departure preserves the real journey and a separately pla
     assert.ok(!engine.students.find(s => s.id === id)!.schedule.some(step => step.approachForAppointmentId === appointment.id))
   }
   await stepTo(engine, meal.startTick)
-  assert.deepEqual(current(engine, a), meal)
+  const order = current(engine, a)
+  const served_dish = order.args.served_dish
+  assert.ok(engine.getWorldState().dailyMenu.breakfast.includes(String(served_dish)))
+  assert.deepEqual(order, { ...meal, args: { served_dish } })
   assert.equal(current(engine, b).eventId, 'idle')
 })
 

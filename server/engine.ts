@@ -6,7 +6,7 @@ import { hobbyActions, hobbyByDorm } from '../src/shared/hobbies'
 import { TIMETABLE_VERSION } from '../src/shared/timetable'
 import { campusEventRegistry, type EventRuntimeContext } from '../src/events'
 import type { CampusWeather, StudentFrame } from '../src/shared/protocol'
-import { settleStudents } from '../src/shared/studentPlaces'
+import { roomActivity, settleStudents } from '../src/shared/studentPlaces'
 import { campusStudents } from '../src/shared/students'
 import { HUNGRY, LOW_ENERGY, needReminder } from '../src/shared/studentNeeds'
 import {
@@ -33,8 +33,8 @@ import { PersonaStore } from './personas'
 import { RelationshipStore } from './relationships'
 import { WorldStateStore } from './worldState'
 import { activitiesAt, advanceEnvironment, freshEnvironment, posters, plaza, classroom, field, type EnvironmentState } from './environment/calendar'
-import { discoverAtFinish, interact, isSpecialOrder } from './environment/interactions'
-import { prunePerceptions, readActivity, senseEnvironment } from './environment/perception'
+import { discoverAtFinish, interact, isSpecialOrder, visitAt } from './environment/interactions'
+import { migrateSeedNotices, prunePerceptions, readActivity, senseEnvironment } from './environment/perception'
 import { CONCERT_STAGE } from '../src/shared/activities'
 import { dream_consolidate } from './dream'
 import { currentContext, logDecision, personalView, protectLog, selectMemories } from './decisions'
@@ -345,7 +345,7 @@ export class CampusSimulationEngine {
       protectLog(student, () => this.config.secretValues())
       student.decisionLog ??= []
       if (!student.knownFacts) restoreFacts(student, this.memory.experiences(student.id))
-      student.knownFacts ??= []
+      migrateSeedNotices(student)
       prunePerceptions(student, data.day, data.tick)
       if (!data.waitingForFirstPlay && data.pending !== 'midnight' && !student.goals?.length) {
         this.prepareGoals(student)
@@ -750,7 +750,8 @@ export class CampusSimulationEngine {
     const goals = (draft.ctx.goals ?? []).filter(g => g.status === 'pending' &&
       steps.some(step => matchesGoal(student, g, step)))
     const activity = steps.find(step => !isTravel(step) && step.eventId !== 'idle')
-    const option = draft.ctx.activityOptions?.find(o => o.action === activity?.eventId && o.locale === activity.locale)
+    const option = draft.ctx.activityOptions?.find(o => o.action === activity?.eventId && o.locale === activity.locale &&
+      (o.action !== 'join_activity' || o.id === activity.args.activity_id))
     const cues = student.perceptions?.filter(p => !p.processed).slice(-3) ?? []
     if (!requestedDestination) for (const cue of cues) cue.processed = true
     const reason = requestedDestination ? '按手册指令前往' + this.localeName(requestedDestination)
@@ -1119,7 +1120,15 @@ export class CampusSimulationEngine {
     return true
   }
 
+  private currentVisit(student: StudentKernelSnapshot) {
+    const step = student.schedule[student.activeStepIndex]
+    if (step?.eventId !== 'join_activity') return
+    const visit = visitAt(this.environment, student, step, this.meta.day, this.meta.tickInDay)
+    if (visit && !visit.failed) return visit.activity
+  }
+
   private actionBubble(student: StudentKernelSnapshot, step: ScheduleStep) {
+    if (mealEvent(step.eventId) && step.args.served_dish) return this.world.mealBubble(step)
     if (step.eventId === 'study_in_library' && student.locale === library && student.verb === '阅读' && step.args.book_title) {
       return (step.args.substituted ? '没找到那本，先翻翻' : '读一会儿') + '《' + step.args.book_title + '》。'
     }
@@ -1133,12 +1142,15 @@ export class CampusSimulationEngine {
     }
     if (isSpecialOrder(step, this.meta.day)) return '先看看柜台今天供应什么。'
     if (step.eventId === 'join_activity') {
-      const item = this.activities().find(a => a.id === step.args.activity_id)
-      if (item?.phase === 'live' && item.remaining !== 0) {
+      const item = this.currentVisit(student)
+      if (item) {
         const lines = {
           drink: ['试试新口味。', '桂花闻着好香。', '这杯有椰奶诶。', '还好赶上了。'],
           concert: ['这边灯光真好看。', '鼓点好清楚。', '就在这儿听一会儿吧。', '这首我好像听过。', '喜欢这句歌词。', '这儿听得清。'],
           exhibition: ['这张光线真好。', '这是在哪儿拍的？', '倒影真清楚。', '慢慢逛一圈。'],
+          lecture: ['这扇窗画一下。', '原来朝向也有讲究。', '记一下老师举的例子。'],
+          'reading-club': ['先听听大家的选书。', '这段我想再读一遍。', '窗边正好有空位。'],
+          'running-club': ['跟上队伍就好。', '先慢慢热个身。', '这个配速还挺舒服。'],
         }[item.kind]
         return lines[this.students.indexOf(student) % lines.length]
       }
@@ -1164,6 +1176,13 @@ export class CampusSimulationEngine {
     student.verb = step.eventId === 'practice_hobby' || step.eventId === 'hobby_together'
       ? hobbyActions[hobbyByDorm[step.locale]] ?? event.visual.verb : event.visual.verb
     if (step.eventId === 'study_in_library' && !book) student.verb = '自习'
+    if (step.eventId === 'join_activity') {
+      const item = this.currentVisit(student)
+      if (!item) student.verb = '查看现场信息'
+      if (item?.kind === 'lecture') student.verb = '听讲座'
+      if (item?.kind === 'reading-club') student.verb = '参加读书会'
+      if (item?.kind === 'running-club') student.verb = '跑团慢跑'
+    }
     student.status = student.verb
     if (this.checkConcert(student)) return
     if (typeof step.args.appointment_id === 'string') {
@@ -1189,6 +1208,7 @@ export class CampusSimulationEngine {
       student.status = '步行中'
       student.position = this.positionOf(student, fraction).position
     }
+    if (this.world.orderMeal(student, step, this.meta.day)) syncGoals(student, this.meta.day, this.meta.tickInDay)
     const bubble = this.actionBubble(student, step)
     if (bubble) this.say(student, bubble)
     event.handlers?.onStart?.(this.context(student, step), step.args)
@@ -1196,10 +1216,13 @@ export class CampusSimulationEngine {
 
   private settleStudents() {
     settleStudents(this.routes, this.students,
-      student => campusEventRegistry.get(student.schedule[student.activeStepIndex]?.eventId))
+      student => {
+        const kind = this.currentVisit(student)?.kind
+        if (kind === 'lecture' || kind === 'reading-club') return roomActivity(student.locale)
+        return campusEventRegistry.get(student.schedule[student.activeStepIndex]?.eventId)
+      })
     for (const student of this.students) {
-      const step = student.schedule[student.activeStepIndex]
-      if (step?.eventId === 'join_activity' && student.locale === field && !student.destination) {
+      if (student.locale === field && !student.destination && this.currentVisit(student)?.kind === 'concert') {
         const index = this.students.indexOf(student)
         student.position = index < 3 ? [4190 + index * 178, 2150] : [4338 + (index - 3) * 156, 2260]
         student.faceToward = [...CONCERT_STAGE]
@@ -1224,7 +1247,8 @@ export class CampusSimulationEngine {
   private consumeSlot(student: StudentKernelSnapshot, endTick: number) {
     const step = student.schedule[student.activeStepIndex]
     const event = campusEventRegistry.get(step.eventId)!
-    const effects = event.effects
+    const effects = this.currentVisit(student)?.kind === 'running-club' ?
+      campusEventRegistry.get('jog_at_sports_field')?.effects : event.effects
     const ctx = this.context(student, step)
     this.world.observeSlot(student, step, this.meta.day, endTick, this.memory)
     if (student.chatPartnerId) return // The session owns the end boundary (including early endings).

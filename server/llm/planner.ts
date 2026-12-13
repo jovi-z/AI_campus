@@ -1,3 +1,4 @@
+import { prepareScheduleCall } from '../intentSchedule'
 import { LlmError, OpenAiCompatibleClient, type ChatMessage, type Completion } from './client'
 import {
   buildPlanningPrompt, buildStudentSystemPrompt, invalidReplyReminder, missingToolFeedback,
@@ -61,7 +62,8 @@ export class LlmPlanner implements SparsePlannerPort {
       let covered = false
       let rejected = false
       for (const call of calls) {
-        const result = execute(call.name, call.args)
+        const prepared = prepareScheduleCall(input, call.name, call.args)
+        const result: ReturnType<ExecuteScheduleTool> = prepared.ok ? execute(call.name, prepared.args) : prepared
         if (!result.ok) { errors.push(result.message); rejected = true }
         if (result.covered !== undefined) covered = result.covered
         else if (result.ok && call.name === 'plan_schedule_segment') covered = true

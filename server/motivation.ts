@@ -2,7 +2,7 @@ import type { KnownFact, ScheduleStep, StudentGoal, StudentKernelSnapshot as Stu
 import { logDecision } from './decisions'
 import { hobbyActions, hobbyByDorm, hobbyFromText, interestsOf } from '../src/shared/hobbies'
 import { currentActivity, venues } from './environment/calendar'
-import { hearActivity } from './environment/perception'
+import { hearActivity, restoreNotices } from './environment/perception'
 import type { EnvironmentMemory } from './memoryStore'
 import { library, wantsShelfBook } from './library'
 import { activitySource, isCurrentDish, type BulletinPost, type CampusCourse } from './worldState'
@@ -149,11 +149,14 @@ function observe(s: Student, event: EnvironmentMemory, silent = false) {
 }
 
 export function restoreFacts(s: Student, events: EnvironmentMemory[]) {
-  for (const event of events) observe(s, event, true)
+  for (const event of events) {
+    restoreNotices(s, event)
+    observe(s, event, true)
+  }
 }
 
 function eligible(fact: KnownFact, day: number, tick?: number) {
-  if (fact.kind === 'activity' && !currentActivity(fact.id, day, tick ?? 0)) return false
+  if (fact.kind === 'activity' && (fact.sourceId.includes('/initial/') || !currentActivity(fact.id, day, tick ?? 0))) return false
   if (fact.hops >= 2 || fact.day > day || (fact.day === day && tick !== undefined && fact.tick > tick)) return false
   return fact.kind !== 'dish' || (fact.sourceDay === day && (tick === undefined || isCurrentDish(fact.id, day, tick)))
 }
@@ -219,6 +222,10 @@ export function matchesGoal(s: Student, goal: StudentGoal, step: ScheduleStep) {
   const same = goal.eventId === step.eventId || goal.eventId === meal && step.eventId === 'dine_together'
   if (!same || goal.locale !== step.locale) return false
   if (goal.args?.hobby && step.args.hobby !== goal.args.hobby) return false
+  if (goal.eventId === study && step.args.search_miss) return false
+  if (goal.eventId === meal && goal.args?.meal_note && step.args.served_dish) {
+    return step.args.served_dish === goal.args.meal_note
+  }
   if (goal.eventId === study && !goal.args?.topic) {
     if (!wantsShelfBook(step)) return false
     return !goal.args?.book_title || String(step.args.book_title ?? '').includes(goal.args.book_title)
@@ -232,7 +239,7 @@ export function syncGoals(s: Student, day: number, tick: number) {
   for (const goal of s.goals ?? []) {
     if (goal.day !== day || goal.status === 'completed' || goal.status === 'expired') continue
     const acting = step && step.startTick <= tick && tick < step.endTick && matchesGoal(s, goal, step) &&
-      (!goal.args?.meal_note || String(step.args.meal_note ?? '').includes(goal.args.meal_note))
+      (!goal.args?.meal_note || String(step.args.served_dish ?? step.args.meal_note ?? '').includes(goal.args.meal_note))
     if (!acting && goal.eventId === meal && !isCurrentDish(goal.factId, day, tick)) {
       goal.status = 'expired'
       goalLog(s, goal, tick, '这餐已经停止供应。')
@@ -257,6 +264,8 @@ export function finishGoals(s: Student, day: number, tick: number, step: Schedul
     const confirmation = observed.find(fact => fact.id === goal.factId)
     if (goal.factId && !goal.args?.topic && !confirmation) continue
     if (goal.eventId === meal && !event.details.dish) continue
+    if (goal.args?.meal_note && event.details.dish !== goal.args.meal_note) continue
+    if (goal.eventId === study && event.details.searchMiss) continue
     if (goal.args?.hobby && event.details.hobby !== goal.args.hobby) continue
     if (!matchesTopic(s, goal, event.details.topic)) continue
     if (goal.args?.book_title && event.details.book !== goal.args.book_title) continue

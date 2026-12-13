@@ -4,6 +4,7 @@ import { ReplayCampusBridge } from '../replayCampusBridge'
 import type { KnownFact, StudentKernelSnapshot, WorldMeta } from '../shared/simContracts'
 import type { StudentPersona } from '../shared/students'
 import { factSource } from '../shared/factSource'
+import { experienceView } from '../shared/experience'
 import { TIMETABLE_VERSION } from '../shared/timetable'
 import type { WebSocketCampusBridge } from '../wsCampusBridge'
 import { element, errorText, feedback, providerOptions, tickTime } from './controls'
@@ -132,10 +133,14 @@ function renderMemories(memory: PersonalMemoryView, student: StudentKernelSnapsh
   panel.replaceChildren(
     ...(student.perceptions || student.activityOptions ? [personalPerceptions(student, locales, cluesOpen)] : []),
     ...(student.knownFacts ? [knownFacts(student.knownFacts, memory.day, locales, names, factsOpen)] : []),
-    heading('今日见闻'),
-    records([...memory.environmentMemories].reverse().map(m =>
-      ({ label: when(m.tick, m.locale), text: m.summary })), '今天还没有校园见闻。'),
-    heading('同学对话'), records([...memory.dialogueMemories].reverse().map(m => {
+    heading('今日见闻 · 实际记录'),
+    records([...memory.environmentMemories].reverse().map(m => {
+      const { result, intention } = experienceView(m)
+      const peer = Array.isArray(m.details.participantIds) && m.details.participantIds.find(id => id !== student.id)
+      return { label: when(m.tick, m.locale) + (peer ? ' · ' + (names.get(peer) ?? '同学') : ''),
+        text: result + (intention ? '\n原打算 · ' + intention : '') }
+    }), '今天还没有校园见闻。'),
+    heading('同学对话 · 个人表述'), records([...memory.dialogueMemories].reverse().map(m => {
       const shared = m.sharedFactIds?.map(id => titles.get(id)).filter(Boolean)
       const notes = [m.summary]
       for (const intro of m.introductions ?? []) {
@@ -149,7 +154,7 @@ function renderMemories(memory: PersonalMemoryView, student: StudentKernelSnapsh
         text: notes.join('\n'), transcript: m,
       }
     }), '今天还没有对话记录。', open),
-    heading('梦境手记'), records([...memory.dreamSummaries].reverse().map(d => ({
+    heading('梦境手记 · 主观印象'), records([...memory.dreamSummaries].reverse().map(d => ({
       label: `第 ${d.nightOfDay} 天夜里`,
       text: [d.summary, ...d.fuzzyHighlights.map(h => '· ' + h), ...d.unresolvedWishes.map(w => '还想做：' + w)].join('\n'),
     })), '过夜后会留下梦境。'))

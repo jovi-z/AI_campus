@@ -1,7 +1,8 @@
 import { defineEvent } from '../registry'
 import { hobbyActivity, hobbyParameter } from './hobbies'
+import { maxVisitSlots } from '../../shared/activities'
 
-const venues = ['outdoor_sports_field', 'indoor_flower_cafe', 'indoor_library'] as const
+const venues = ['outdoor_sports_field', 'indoor_flower_cafe', 'indoor_library', 'indoor_teaching_building'] as const
 const checkNotice = '请先查看现场信息，核对已知的活动编号、地点和开放时段。'
 
 /** 校园场景专属事件示例（按当前所在地点动态暴露给 LLM） */
@@ -57,7 +58,7 @@ export const campusEvents = [
     timing: { kind: 'fixed', slots: 2 },
     interruptible: true,
     parameters: {
-      meal_note: { type: 'string', description: '仅填自己已知且想点的当餐具体菜名，未知则省略。用餐偏好和赶时间等写入日程 note。' },
+      meal_note: { type: 'string', description: '仅填自己已知且想点的当餐具体菜名，未知则省略。偏好如清淡、热食写在 note，到窗口再按当餐菜单点菜。' },
     },
     effects: {
       hungerDeltaOnFinish: -75,
@@ -109,8 +110,8 @@ export const campusEvents = [
     timing: { kind: 'bounded', minSlots: 2, maxSlots: 12 },
     interruptible: true,
     parameters: {
-      mode: { type: 'string', enum: ['read', 'study'], description: 'read 到馆选书并阅读，study 自习或复习自己的资料' },
-      topic: { type: 'string', description: '想读的方向或自习主题，复习课程时写出课程名' },
+      mode: { type: 'string', enum: ['read', 'study'], description: 'read 到馆选书或查找参考书，可能未找到。study 自习或复习自己的资料' },
+      topic: { type: 'string', description: '查找资料时写学科主题，休闲阅读时可省略。自习写复习主题或课程名' },
       book_title: { type: 'string', description: '已知的具体书名。留空会在到馆阅读时从书架上挑选' },
     },
     effects: {
@@ -121,7 +122,7 @@ export const campusEvents = [
       verb: '阅读',
       poseHint: 'read',
       propAnchor: 'reading_table',
-      bubbleTemplate: (_ctx, args) => args.mode === 'read' || args.book_title
+      bubbleTemplate: (_ctx, args) => args.search_miss ? '没找到合适的书，再查查目录吧。' : args.mode === 'read' || args.book_title
         ? '看看书架上有什么。' : args.topic ? `整理一下${String(args.topic)}。` : '安静自习一会儿。',
       visualNotes: '小人走到图书馆阅读桌或写作桌前，触发内置 read 翻书姿势（若 topic 包含写作/画图可切换 write 姿势）。',
     },
@@ -202,12 +203,13 @@ export const campusEvents = [
     category: 'solo',
     description: '在已知的开放时段到现场参与活动，具体情况以到场时为准。',
     scope: { kind: 'locales', locales: venues, maxParticipants: 1 },
-    timing: { kind: 'bounded', minSlots: 1, maxSlots: 4 },
+    timing: { kind: 'bounded', minSlots: 1, maxSlots: 6 },
     parameters: { activity_id: { type: 'string', required: true, description: '从自己已了解的活动中选一个编号' } },
     interruptible: true,
     isAvailable: ctx => ctx.canJoinActivity ? { ok: true } : { ok: false, reason: checkNotice },
     validateArgs: (ctx, args) => Object.keys(args).every(key => key === 'activity_id' || key === 'slots') &&
-      ctx.canJoinActivity?.(args.activity_id, args.slots) ? { ok: true } : { ok: false, reason: checkNotice },
+      ctx.canJoinActivity?.(args.activity_id, args.slots) && args.slots <= maxVisitSlots(args.activity_id)
+      ? { ok: true } : { ok: false, reason: checkNotice },
     visual: { verb: '参加活动', poseHint: 'stand', bubbleTemplate: '到了，去现场看看。',
       visualNotes: '在现场停留一段时间，结束后按实际体验记录见闻。' },
     status: 'ready',

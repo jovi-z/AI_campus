@@ -1,3 +1,4 @@
+import { campusEventRegistry } from '../src/events'
 import { TICKS_PER_DAY, type PlannerContext, type ScheduleStep } from '../src/shared/simContracts'
 import { normalizeStepDuration, validateSparseSchedule } from './validator'
 import type { EnvironmentMemory } from './memoryStore'
@@ -81,6 +82,15 @@ export class ScheduleTools {
     const check = validateSparseSchedule({ ...start, schedule: future, reachableAnchors: anchors,
       committedSteps: new Set(this.schedule) })
     if (!check.ok) return this.result(false, check.issues.map(i => `第 ${i.stepIndex + 1} 步：${i.message}`).join('\n'))
+    // Only newly proposed arguments must match the event's public inputs.
+    // Already running or restored steps can contain results recorded on site.
+    for (const step of future) {
+      if (this.schedule.includes(step)) continue
+      const event = campusEventRegistry.get(step.eventId)!
+      if (Object.keys(step.args).some(key => key !== 'slots' && !Object.hasOwn(event.parameters ?? {}, key))) {
+        return this.result(false, `「${event.name}」只接受行动清单中列出的参数，实际结果由现场决定。`)
+      }
+    }
     if (this.experiences) {
       const { student, day } = this.ctx
       const meals = future.filter(s => mealEvent(s.eventId))

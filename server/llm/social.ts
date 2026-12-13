@@ -30,8 +30,8 @@ function problem(error: unknown): Problem {
   return { reason: '模型配置不可用', retry: false }
 }
 
-/** A reply can be text. Never infer an invitation, acceptance or fact
- * transfer from it. These actions must pass their own explicit tool checks. */
+/** A reply can be text. Validate any references against the speaker's
+ * evidence downstream. Only explicit tools can create appointments. */
 function parse(answer: Completion, tools: OpenAIFunctionTool[]): SocialDecision | Problem {
   if (answer.calls.length > 1) return badFormat('返回了多个工具调用')
   const json = object(answer.json) ? answer.json : undefined

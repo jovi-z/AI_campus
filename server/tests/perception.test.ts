@@ -42,7 +42,8 @@ test('校园动态从公告到开放、散场按周循环，预告没有提前�
   const state = freshEnvironment(1)
   const at = (day: number, tick: number) => activitiesAt(state, day, tick)
   const phase = (day: number, tick: number, locale: string) => at(day, tick).find(a => a.locale === locale)?.phase
-  assert.deepEqual(at(1, 83), [])
+  const mondayNotices = ['running-club', 'lecture', 'reading-club']
+  assert.deepEqual(at(1, 83).map(a => a.kind), mondayNotices)
   assert.equal(phase(1, 84, library), 'announced')
   assert.equal(phase(2, 54, library), 'live')
   assert.equal(phase(2, 120, library), 'closed')
@@ -52,14 +53,14 @@ test('校园动态从公告到开放、散场按周循环，预告没有提前�
   assert.equal(phase(3, 108, cafe), 'closed')
   assert.equal(phase(4, 47, field), undefined)
   assert.equal(phase(4, 48, field), 'announced')
-  assert.equal(posters(at(4, 48), plaza).length, 2)
+  assert.equal(posters(at(4, 48), plaza).length, 3)
   assert.ok(!JSON.stringify(posters(at(4, 48), plaza)).includes('拿铁'))
   assert.equal(phase(5, 84, field), 'setup')
   assert.equal(phase(6, 113, field), 'setup')
   assert.equal(phase(6, 114, field), 'live')
   assert.equal(phase(6, 126, field), 'closed')
   assert.equal(phase(7, 40, field), undefined)
-  assert.deepEqual(at(8, 83), [])
+  assert.deepEqual(at(8, 83).map(a => a.kind), mondayNotices)
   assert.notEqual(at(8, 84)[0].id, at(1, 84)[0].id)
 })
 
@@ -238,7 +239,7 @@ test('模型在下次规划时才获得本人的线索，核实后可参加；�
   await restored.dispatch({ type: 'set_weather', weather: 'rain' })
   assert.equal(restored.snapshot().activities?.at(-1)?.phase, 'cancelled')
   await restored.resetWorld({ startTick: 0 })
-  assert.deepEqual(restored.snapshot().activities, [])
+  assert.deepEqual(restored.snapshot().activities?.map(a => a.kind), ['running-club', 'lecture', 'reading-club'])
   for (const s of restored.students) {
     assert.deepEqual(s.perceptions, [])
     assert.deepEqual(s.activityOptions, [])

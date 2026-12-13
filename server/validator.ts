@@ -1,6 +1,6 @@
 import type { CampusTopology } from '../src/campusRoutes'
 import { coursesForDay } from '../src/shared/timetable'
-import { isSpecialOrder } from './environment/interactions'
+import { idleClaimsVisit, isSpecialOrder } from './environment/interactions'
 import { campusEventRegistry, type EventCheckContext } from '../src/events'
 import type { CampusWeather } from '../src/shared/protocol'
 import {
@@ -30,7 +30,7 @@ function knownLocale(ctx: PlannerContext, locale: unknown): locale is string {
   return typeof locale === 'string' && ctx.topology.locales.some(place => place.id === locale)
 }
 
-function checkCall(ctx: PlannerContext, tick: number, locale: string, eventId: string, args: ScheduleStep['args'], confirmed = false) {
+function checkCall(ctx: PlannerContext, tick: number, locale: string, eventId: string, args: ScheduleStep['args'], confirmed = false, note?: string) {
   const event = campusEventRegistry.get(eventId)
   const needsPartner = event?.scope.kind === 'locales' && event.scope.maxParticipants !== 1 &&
     campusEventRegistry.listPairActivities().some(activity => activity.id === eventId)
@@ -38,6 +38,9 @@ function checkCall(ctx: PlannerContext, tick: number, locale: string, eventId: s
     return { ok: false as const, reason: '双人活动需要先在当面交谈中发出邀请，等对方同意后再加入双方日程。' }
   }
   const check = checkContext(ctx, tick, locale)
+  if (!confirmed && eventId === 'idle' && idleClaimsVisit(args.reason, note)) {
+    return { ok: false as const, reason: 'idle 仅用于等待或休息。参加活动请使用本人已核实的 join_activity 选项，未知时先去现场查看。' }
+  }
   if (eventId === 'practice_hobby' && locale !== ctx.student.dorm) {
     return { ok: false as const, reason: '只能在自己的寝室独自练习，去别人寝室需要先获得邀请。' }
   }
@@ -147,7 +150,7 @@ export function validateSchedule(ctx: ScheduleParams): ScheduleValidationResult 
     const callContext = anchoredPair || futureChat ? { ...ctx, currLocale: locale,
       nearbyAgentIds: [String(anchoredPair ? step.args.partner_id : step.args.target_id)] } : ctx
     const result = checkCall(callContext, step.startTick, locale, step.eventId,
-      overnightFragment ? { ...step.args, slots: 2 } : step.args, anchoredPair || existingVisit)
+      overnightFragment ? { ...step.args, slots: 2 } : step.args, anchoredPair || existingVisit || (committed && step.eventId === 'idle'), step.note)
     if (!result.ok) issue(i, 'invalid_event', result.reason)
     else if (step.args.slots !== undefined && step.args.slots !== step.slots) {
       issue(i, 'slot_mismatch', `args.slots 与起止帧不符。请删除 args.slots，时长将按起止帧自动计算为 ${step.slots} 帧。`)
@@ -196,7 +199,7 @@ export class ScheduleCursor {
   }
 
   append(eventId: string, args: ScheduleStep['args'], note?: string, until = TICKS_PER_DAY): boolean {
-    const call = checkCall(this.ctx, this.tick, this.locale, eventId, args)
+    const call = checkCall(this.ctx, this.tick, this.locale, eventId, args, false, note)
     if (!call.ok || this.tick + call.slots > until) return false
     this.steps.push({ startTick: this.tick, endTick: this.tick + call.slots, slots: call.slots,
       locale: this.locale, eventId, args, ...(note ? { note } : {}) })

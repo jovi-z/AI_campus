@@ -5,7 +5,8 @@ import type { StudentFrame } from '../src/shared/protocol'
 import type { ScheduleStep, StudentKernelSnapshot } from '../src/shared/simContracts'
 import { defaultPersonas, type StudentPersona } from '../src/shared/students'
 import type { MemoryStore } from './memoryStore'
-import { chooseBook, library } from './library'
+import { chooseBook, library, libraryCatalogue, requestedBook, wantsShelfBook } from './library'
+import { chooseMeal, mealAt, mealEvent, menuCycle } from './meals'
 import { DEFAULT_STATE_DIR, readState, writeState } from './stateFiles'
 
 const classroom = 'indoor_teaching_building'
@@ -31,45 +32,29 @@ export interface PublicWorldState {
   libraryBooks: string[]
 }
 
-const studentIds = defaultPersonas.map(p => p.id)
-const menuCycle = [
-  { breakfast: ['鲜肉包和豆浆', '青菜汤面', '茶叶蛋'], lunch: ['番茄鸡蛋盖饭', '菌菇米线', '椒盐南瓜'], dinner: ['小馄饨', '时蔬炒饭', '冬瓜排骨汤'] },
-  { breakfast: ['葱油花卷', '小米粥', '鸡蛋饼'], lunch: ['土豆牛腩饭', '香菇青菜', '酸汤鱼粉'], dinner: ['荠菜水饺', '照烧鸡排饭', '玉米浓汤'] },
-]
-
-export function mealAt(tick: number) {
-  return tick < 61 ? 'breakfast' : tick < 98 ? 'lunch' : 'dinner'
-}
+export { mealAt } from './meals'
 
 export function isCurrentDish(factId: string | undefined, day: number, tick: number) {
   return factId?.startsWith(`dish:${day}:${mealAt(tick)}:`)
 }
 
-// Requests are free text. A phrase like “来一份荠菜水饺” names the actual
-// menu item, but a plausible-sounding dish absent from this menu is not evidence.
 const requestText = (value: unknown) => typeof value === 'string' ? value.trim() : ''
-const compact = (text: string) => text.replace(/[\s《》“”‘’·，、]/gu, '')
-function requestedItem(items: string[], request: string) {
-  const words = compact(request)
-  return items.find(item => words.includes(compact(item)))
-}
 
 /** Stable replay reference. The private daily archive key can differ between runs. */
 export function activitySource(day: number, studentId: string, eventId: string, tick: number) {
   return [day, studentId, eventId, tick].join('/')
 }
 
-function seededBoards(): PublicWorldState['bulletinBoards'] {
-  const boards: PublicWorldState['bulletinBoards'] = { [plazaBoard]: [], [lectureBoard]: [] }
-  function post(boardId: BoardId, title: string, content: string, authorName: string) {
-    const id = [boardId, 'initial', boards[boardId].length].join('/')
-    boards[boardId].push({ id, boardId, title, content, authorName, day: 1, tick: 0 })
+/** Weekly event posters now come from the calendar. Keep student posts and
+ * the original food notice ID when opening a world from an earlier version. */
+function seededBoards(saved?: PublicWorldState['bulletinBoards']): PublicWorldState['bulletinBoards'] {
+  const posts = (board: BoardId) => (saved?.[board] ?? []).filter(p =>
+    !p.id.startsWith(board + '/initial/') && !p.id.startsWith('notice-'))
+  return {
+    [plazaBoard]: [{ id: plazaBoard + '/initial/2', boardId: plazaBoard, title: '食堂上新', authorName: '食堂二号窗口',
+      content: '午餐二号窗口轮换供应椒盐南瓜，小份也可以单点，以当天菜单为准。', day: 1, tick: 0 }, ...posts(plazaBoard)],
+    [lectureBoard]: posts(lectureBoard),
   }
-  post(plazaBoard, '周末读书会招募', '周六下午三点在图书馆窗边碰头，每人带一本最近读过的书。', '镜湖读书社')
-  post(plazaBoard, '跑团招新', '周三傍晚六点在操场南门集合，三公里慢跑，新手也欢迎。', '校园跑团')
-  post(plazaBoard, '食堂上新', '午餐二号窗口新增椒盐南瓜，小份也可以单点。', '食堂二号窗口')
-  post(lectureBoard, '公共讲座：一扇窗的四季', '周四晚七点教学楼一层，方砚老师带大家从窗户看校园建筑，免预约。', '教务办')
-  return boards
 }
 
 interface Attendance {
@@ -94,10 +79,10 @@ export class WorldStateStore {
     const saved = readState<SavedWorld>(stateDir, 'world.json')
     this.day = saved?.day ?? 1
     for (const [key, value] of Object.entries(saved?.attendance ?? {})) this.attendance.set(key, value)
-    const library = topology.locales.find(l => l.id === 'indoor_library')
+    const display = topology.locales.find(l => l.id === library)?.props.filter(p => p.definition.startsWith('core:book-')).map(p => p.name)
     this.world = {
-      timetable: coursesForDay(this.day, roster()), libraryBooks: library?.props.filter(p => p.definition.startsWith('core:book-')).map(p => p.name) ?? [],
-      bulletinBoards: saved?.bulletinBoards ?? seededBoards(), dailyMenu: menuCycle[(this.day - 1) % menuCycle.length],
+      timetable: coursesForDay(this.day, roster()), libraryBooks: libraryCatalogue(display ?? []),
+      bulletinBoards: seededBoards(saved?.bulletinBoards), dailyMenu: menuCycle[(this.day - 1) % menuCycle.length],
     }
     this.persist()
   }
@@ -168,14 +153,48 @@ export class WorldStateStore {
   /** Pin the chosen title on this specific active step so a restart or later
    * change in the student's interests cannot change what they were reading. */
   openBook(student: StudentKernelSnapshot, step: ScheduleStep, day: number) {
-    if (student.locale !== library) return
+    if (student.locale !== library || step.locale !== library || !wantsShelfBook(step)) return
     const choice = chooseBook(this.world.libraryBooks, student, step, day)
+    step.args.requested_book = requestedBook(step)
     if (choice) {
+      delete step.args.search_miss
       step.args.book_title = choice.title
       if (choice.substituted) step.args.substituted = true
       else delete step.args.substituted
-    } else if (!this.world.libraryBooks.length) step.args.mode = 'study'
+    } else {
+      step.args.search_miss = true
+      delete step.args.book_title
+      delete step.args.substituted
+    }
     return choice
+  }
+
+  private serving(studentId: string, step: ScheduleStep) {
+    const meal = mealAt(step.startTick)
+    const roster = this.roster()
+    const index = roster.findIndex(p => p.id === studentId)
+    const habits = roster[index]?.habits ?? ''
+    return { meal, ...chooseMeal(this.world.dailyMenu[meal], step, habits, this.day + index) }
+  }
+
+  // Select on arrival. Only finishStep can turn the order into a meal memory.
+  orderMeal(student: StudentKernelSnapshot, step: ScheduleStep, day: number) {
+    if (!mealEvent(step.eventId) || step.locale !== 'indoor_dining_hall' || student.locale !== step.locale) return
+    this.setDay(day)
+    const order = this.serving(student.id, step)
+    step.args.served_dish = order.dish
+    if (order.requestedDish) step.args.requested_dish = order.requestedDish
+    else delete step.args.requested_dish
+    if (order.substituted) step.args.substituted = true
+    else delete step.args.substituted
+    return order
+  }
+
+  mealBubble(step: ScheduleStep) {
+    const { served_dish: dish, substituted, requested_dish: request } = step.args
+    if (substituted) return `这餐没有${request}，换成${dish}吧。`
+    if (request && request !== dish) return `想吃${request}，就点${dish}吧。`
+    return `这次就吃${dish}吧。`
   }
 
   finishStep(student: Pick<StudentFrame, 'id' | 'name'>, step: ScheduleStep, day: number, memory: MemoryStore,
@@ -218,16 +237,9 @@ export class WorldStateStore {
       }
       case 'dine_together':
       case 'eat_at_canteen': {
-        if (step.endTick - step.startTick < 2) return
-        const meal = mealAt(step.startTick)
-        const menu = this.world.dailyMenu[meal]
-        const request = requestText(args.meal_note)
-        const words = request || requestText(step.note)
-        const choice = requestedItem(menu, words) ??
-          menu.find(item => item === '鲜肉包和豆浆' && /豆浆.*包|包.*豆浆/.test(words))
-        const dish = choice ?? menu[(studentIds.indexOf(student.id) + day) % menu.length]
-        const substituted = !!request && !choice
-        const details = { meal, dish, ...(substituted && { substituted }) }
+        if (locale !== 'indoor_dining_hall' || step.endTick - step.startTick < 2) return
+        const details = this.serving(student.id, step)
+        const { dish, substituted } = details
         const served = substituted ? `没找到想吃的，改选了${dish}` : `吃了${dish}`
         if (eventId === 'eat_at_canteen') return record(`在食堂${served}。`, details)
         const { appointment_id: appointmentId, partner_id: peerId } = args
@@ -237,20 +249,27 @@ export class WorldStateStore {
         // Use its idempotency key so the factual serving and the meeting stay one memory.
         return memory.recordEnvironment(student.id, { day, tick, locale, eventId,
           summary: `和${peer}在食堂一起用餐，我${served}。`,
-          details: { ...details, appointmentId, appointmentDay: day, participantIds: [student.id, peerId], status: 'completed' } },
+          details: { ...details, appointmentId, appointmentDay: day, participantIds: [student.id, peerId],
+            ...(step.note && { plannedTitle: step.note }), status: 'completed' } },
           `${appointmentId}:completed:${student.id}`)
       }
       case 'study_in_library': {
-        if (locale !== library || tick - step.startTick < 2) return
+        const slots = tick - step.startTick
+        if (locale !== library || slots < 2) return
         const topic = requestText(args.topic)
+        if (!wantsShelfBook(step) && !args.search_miss) {
+          return record(`在图书馆自习了${slots * 10}分钟。`, { ...(topic && { topic }), slots })
+        }
+        const request = requestedBook(step)
+        const intent = { ...(topic && { requestedTopic: topic }), ...(request && { requestedBook: request }) }
         const choice = chooseBook(this.world.libraryBooks, student, step, day)
         if (!choice) {
-          return record(`在图书馆${topic ? '整理了' + topic : '复习了自带的资料'}。`, { ...(topic && { topic }) })
+          return record('在图书馆查了目录，没有找到符合要求的馆藏。', { ...intent, searchMiss: true, slots })
         }
         const book = choice.title
         const substituted = choice.substituted || args.substituted === true
-        return record(`在图书馆${substituted ? '没找到指定的书，改翻了' : '读了'}《${book}》${step.slots * 10}分钟。`,
-          { book, slots: step.slots, ...(topic && { topic }), ...(substituted && { substituted }) })
+        return record(`在图书馆${substituted ? '没找到指定的书，改翻了' : '读了'}《${book}》${slots * 10}分钟。`,
+          { ...intent, book, slots, ...(substituted && { substituted }) })
       }
       case 'drink_at_cafe': {
         const drink = typeof args.drink === 'string' ? args.drink : '热拿铁'

@@ -8,6 +8,7 @@ import type {
   RecordingMarker, RecordingSummary, StoredCampusRecording,
 } from '../src/shared/recordingContracts'
 import { compactFrame, compactRecording, inflateFrame, inflateRecording } from '../src/shared/recordingCodec'
+import { activityKinds } from '../src/shared/activities'
 import { KERNEL_VERSION, SLOT_MINUTES, TICKS_PER_DAY } from '../src/shared/simContracts'
 import { redactText } from './safeText'
 import { readState } from './stateFiles'
@@ -107,7 +108,7 @@ const goal = shape({ id: nonempty, day, kind: choice('primary', 'opportunity'), 
   args: opt(dictionary(str)), factId: opt(str) })
 const activityTime = { day, untilDay: day, startTick: tick, endTick: boundary }
 const activity = shape({ ...activityTime, id: nonempty, title: str, locale: nonempty,
-  kind: choice('concert', 'drink', 'exhibition'), phase: choice('announced', 'setup', 'live', 'closed', 'cancelled'),
+  kind: choice(...activityKinds), phase: choice('announced', 'setup', 'live', 'closed', 'cancelled'),
   remaining: opt(integer()) })
 const option = shape({ ...activityTime, id: nonempty, title: str, locale: nonempty, interest: integer(0, 100),
   action: choice('inspect_activity', 'join_activity') })
