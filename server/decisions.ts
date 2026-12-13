@@ -1,4 +1,8 @@
 import type { DecisionEntry, StudentKernelSnapshot } from '../src/shared/simContracts'
+import { factSource } from '../src/shared/factSource'
+import { needReminder } from '../src/shared/studentNeeds'
+import { attended } from './activityEvidence'
+import { archivedSpeech, introduction, recallDialogue } from './dialogueRecall'
 import type { DialogueMemory, MemoryStore } from './memoryStore'
 import type { Relationship } from './relationships'
 import { redactText } from './safeText'
@@ -32,8 +36,9 @@ export function logDecision(student: StudentKernelSnapshot, entry: DecisionEntry
   log.push(trace)
 }
 
-function introductions(rows: readonly DialogueMemory[], peerId: string) {
+function introductions(rows: readonly DialogueMemory[], id: string, peerId: string, roster: ReturnType<MemoryStore['roster']>) {
   const peer: { name?: string; major?: string; count: number } = { count: 0 }
+  const self = roster.find(p => p.id === id), other = roster.find(p => p.id === peerId)
   for (const row of rows) {
     if (!row.peerIds.includes(peerId)) continue
     peer.count++
@@ -42,12 +47,17 @@ function introductions(rows: readonly DialogueMemory[], peerId: string) {
       if (intro.name) peer.name = intro.name
       if (intro.major) peer.major = intro.major
     }
+    if (self && other && (!peer.name || !peer.major)) {
+      const answer = introduction(archivedSpeech(row, self, other), other)
+      if (answer.name) peer.name = other.name
+      if (answer.major) peer.major = other.major
+    }
   }
   return peer
 }
 
 export function knownPeer(memory: MemoryStore, id: string, peerId: string) {
-  return introductions(memory.dialogues(id), peerId)
+  return introductions(memory.dialogues(id), id, peerId, memory.roster())
 }
 
 /** Personal state is independent of the six recollections. An invitation, a
@@ -59,13 +69,16 @@ export function currentContext(memory: MemoryStore, s: StudentKernelSnapshot, da
   const justAte = !!meal && tick - meal.tick < mealGap
   const when = (t: number) => Math.floor(t / 6) + ':' + String(t % 6 * 10).padStart(2, '0')
   const facts = ['精力 ' + Math.round(s.energy) + '/100，饥饿 ' + Math.round(s.hunger) + '/100（越高越饿）。']
+  const reminder = needReminder(s)
+  if (reminder) facts.push('系统提醒，' + reminder)
   if (meal) {
     const period = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐' }[mealAt(meal.tick - 2)]
     const dish = typeof meal.details.dish === 'string' ? '，吃的是' + meal.details.dish.slice(0, 32) : ''
     facts.push('今天 ' + when(meal.tick) + ' 已吃完' + period + dish + '。' +
       (justAte ? '刚用过餐，不要重复安排或说自己还没吃。' : ''))
   }
-  const last = events.find(e => ['study_in_library', 'drink_at_cafe', 'jog_at_sports_field', 'join_activity', 'practice_hobby'].includes(e.eventId)
+  const last = events.find(e => ['study_in_library', 'drink_at_cafe', 'jog_at_sports_field', 'practice_hobby'].includes(e.eventId)
+    || attended(e)
     || e.eventId === 'hobby_together' && e.details.status === 'completed'
     || e.eventId === 'attend_class' && Array.isArray(e.details.courses) && e.details.courses.length)
   if (last) facts.push('今天 ' + when(last.tick) + ' 的实际经历：' + last.summary.replace(/\s+/g, ' ').slice(0, 90))
@@ -76,8 +89,15 @@ export function currentContext(memory: MemoryStore, s: StudentKernelSnapshot, da
  * must not teach an agent a name or major that nobody has disclosed. */
 export function personalView(memory: MemoryStore, id: string) {
   const dialogues = memory.dialogues(id)
-  const peers = memory.roster().filter(p => p.id !== id)
-    .map(p => ({ ...p, known: introductions(dialogues, p.id) }))
+  const roster = memory.roster(), self = roster.find(p => p.id === id)
+  const peers = roster.filter(p => p.id !== id)
+    .map(p => ({ ...p, known: introductions(dialogues, id, p.id, roster) }))
+  function recall(row: DialogueMemory) {
+    const other = peers.find(p => p.id === row.peerIds[0])
+    let text = mask(recallDialogue(memory, row, self, other))
+    if (other?.major && !other.known.major) text = text.replaceAll(other.major, '其他专业')
+    return text
+  }
   function mask(text: string) {
     for (const p of peers) {
       if (!p.known.name) text = text.replaceAll(p.name, '那位同学')
@@ -97,14 +117,14 @@ export function personalView(memory: MemoryStore, id: string) {
     }
     return result
   }
-  return { mask, relationships, dialogues }
+  return { mask, relationships, dialogues, recall }
 }
 
 /** Fixed priority, newest first within one group. Never feed raw transcripts, third
  * party private conversations, or yesterday's menu back as present-day facts. */
 export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, day: number, locale: string,
     peerId?: string, tick?: number): string[] {
-  const { mask, dialogues } = personalView(memory, s.id)
+  const { mask, dialogues, recall } = personalView(memory, s.id)
   const goals = s.goals?.filter(g => g.status === 'pending' || g.status === 'active') ?? []
   const candidates: { priority: number; day: number; tick: number; text: string }[] = []
   const priority = (place: string, id?: string) => goals.some(g => id && g.factId === id) ? 1
@@ -121,11 +141,13 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
   }
   const sharedFacts = new Set<string>()
   for (const d of dialogues) {
+    if (d.day > day || d.day === day && tick !== undefined && d.tick > tick) continue
     if (peerId && !d.peerIds.includes(peerId)) continue
     for (const id of d.sharedFactIds ?? []) sharedFacts.add(id)
     const subject = peerId ? '与眼前同学' : '交谈'
+    // Resolve speakers only for the few records that reach the recall limit.
     candidates.push({ priority: peerId ? 0 : priority(d.locale), day: d.day, tick: d.tick,
-      text: subject + ' · ' + (d.topic || d.summary) })
+      get text() { return subject + ' · ' + recall(d) } })
   }
   for (const fact of s.knownFacts ?? []) {
     if (fact.kind === 'activity' && !currentActivity(fact.id, day, tick ?? 0)) continue
@@ -133,20 +155,25 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
     if (fact.kind === 'dish' && (fact.sourceDay !== day ||
       tick !== undefined && !isCurrentDish(fact.id, day, tick))) continue
     if (peerId && fact.locale !== locale && !sharedFacts.has(fact.id) && !goals.some(g => g.factId === fact.id)) continue
-    const source = { direct: '亲历', verified: '已核实', heard: '听说，未核实' }[fact.status]
+    const source = factSource(fact) + (fact.status === 'heard' ? '，未核实' : '')
     const content = fact.content.includes(fact.title) ? fact.content : fact.title + ' · ' + fact.content
     candidates.push({ priority: peerId && sharedFacts.has(fact.id) ? 1 : priority(fact.locale, fact.id), day: fact.day, tick: fact.tick,
       text: source + ' · ' + content })
   }
   for (const event of memory.experiences(s.id, day - 1)) {
+    if (event.day > day || event.day === day && tick !== undefined && event.tick > tick) continue
     if (['read_bulletin_board', 'post_campus_bulletin', 'eat_at_canteen', 'dine_together', 'class_attendance',
       'initiate_chat', 'attend_class', 'inspect_activity'].includes(event.eventId)) continue
-    if (peerId && (event.locale !== locale || event.details.appointmentId)) continue
+    const visited = attended(event)
+    if (event.eventId === 'join_activity' && !visited) continue
+    if (peerId && (!visited && event.locale !== locale || event.details.appointmentId)) continue
     // Shelf reading already has a fact with the actual title. A requested
     // reading direction may differ from the book the student found.
     if (event.eventId === 'study_in_library' && (event.details.book || !event.details.topic)) continue
-    const text = event.eventId === 'study_in_library' ? '在图书馆复习了' + event.details.topic : event.summary
-    candidates.push({ priority: priority(event.locale), day: event.day, tick: event.tick, text })
+    const text = event.eventId === 'study_in_library' ? '在图书馆复习了' + event.details.topic
+      : visited ? '实际参加 · ' + event.summary : event.summary
+    candidates.push({ priority: visited && sharedFacts.has(String(event.details.activityId)) ? 1 : priority(event.locale),
+      day: event.day, tick: event.tick, text })
   }
   candidates.sort((a, b) => a.priority - b.priority || b.day - a.day || b.tick - a.tick)
   const chosen = new Map<string, string>()

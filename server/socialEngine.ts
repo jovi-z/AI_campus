@@ -18,6 +18,7 @@ import type { RelationshipStore } from './relationships'
 import { SocialStore, type ActiveChatSession, type ChatInvitation as Invitation, type ChatLine, type SocialAppointment } from './socialStore'
 
 import { currentContext, knownPeer, logDecision, selectMemories } from './decisions'
+import { dialogueGist } from './dialogueRecall'
 import { receiveFact, shareableFacts } from './motivation'
 import { hobbyActivityLine, hobbyExchange, hostHobby, knownHobbies, latestSharedHobby } from './hobbyChat'
 import { conversationFacts, localAnswer, localReplyLine } from './chatContent'
@@ -26,6 +27,9 @@ import { disclosures, factExchange, localExchange, recognition, socialRules, spo
 import type { PublicWorldState } from './worldState'
 import { redactText } from './safeText'
 import { completedMeal, repeatsMeal, sameSitting, urgentMeal } from './meals'
+import { LOW_ENERGY } from '../src/shared/studentNeeds'
+import { unsupportedAttendance } from './activityEvidence'
+import { chooseSocialAction, type SocialDecision as Decision } from './llm/social'
 
 type Student = StudentKernelSnapshot
 export interface SocialHost {
@@ -55,17 +59,13 @@ export interface EncounterOutcome {
   chatId?: string
 }
 
-interface Decision { name: string; args: Record<string, unknown>; source?: ActiveChatSession['endSource']; fallback?: string }
-
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-
 function casual(text: unknown, fallback: string) {
   const chars = typeof text === 'string' ? [...text.trim()] : []
   return chars.length > 0 && chars.length <= 30 ? chars.join('') : fallback
 }
 
 const unavailable = (message: string): EncounterOutcome => ({ ok: false, status: 'unavailable', message })
+const farewell = /(?:回头见|再见|拜拜|我先走[了啦咯]|我先去忙[了啦]|那我不打扰你了)[。！!.~～]*$/
 
 // Ordinary speech can never create an appointment. Redirect promises to the
 // two-party tool flow without trying to infer a schedule from free text.
@@ -111,7 +111,7 @@ export class SocialEngine {
 
   private eligible(s: Student) {
     const active = s.schedule[s.activeStepIndex]
-    return !s.chatPartnerId && !s.appointmentId && !!active && active.eventId !== 'attend_class'
+    return !s.chatPartnerId && !s.appointmentId && s.energy > LOW_ENERGY && !!active && active.eventId !== 'attend_class'
       && active.eventId !== 'eat_at_canteen' && !urgentMeal(s.hunger, this.host.meta.tickInDay)
       && !(s.destination && s.schedule[s.activeStepIndex + 1]?.eventId === 'eat_at_canteen')
       && !active.approachForAppointmentId && !active.args.appointment_id && !s.interruptedTrip?.approachForAppointmentId
@@ -248,6 +248,7 @@ export class SocialEngine {
       if (activity === 'sleep_in_dorm') return unavailable(s.name + '还在睡觉。')
       if (activity === 'eat_at_canteen') return unavailable(s.name + '正在吃饭，等吃完再聊吧。')
       if (urgentMeal(s.hunger, this.host.meta.tickInDay)) return unavailable(s.name + '很饿，想先去吃饭。')
+      if (s.energy <= LOW_ENERGY) return unavailable(s.name + '精力不足，想先休息。')
       if (!this.eligible(s)) return unavailable(s.name + '正在交谈、赴约或忙别的事。')
       if (this.attempted(s)) return unavailable(s.name + '刚决定过要不要搭话，稍后再试。')
     }
@@ -296,22 +297,29 @@ export class SocialEngine {
       this.memory.dialogues(s.id), slack, this.justFinished(s, locale))
   }
 
-  private speech(text: unknown, backup: string, input: SocialPromptInput, peer: Student, appointment = false) {
-    const line = casual(typeof text === 'string' ? redactText(text, this.client.config.secretValues()) : '', backup)
-    if (!appointment && promisesMeeting(line)) return backup
-    if (input.justAte && /(?:^|[，。！ ]|我)(?:我)?(?:也|还|都|快|有点|真的|已经|正好)*(?:没吃|饿[死坏了着得啦啊]|肚子饿|空着肚子)/.test(line)
-      && !/[?？]/.test(line)) return appointment ? '' : '我刚吃过了。'
+  private speechIssue(line: string, input: SocialPromptInput, peer: Student, appointment: boolean,
+      context: readonly { text: string }[] = []) {
+    if (!line || line.includes('〔已隐藏〕') || /[\r\n]/.test(line)) return '回复不是有效的单句台词'
+    if (!appointment && promisesMeeting(line)) return '普通回复不能直接约定活动'
+    if (unsupportedAttendance(this.memory, input.selfId, line, context, input.day, input.tick)) return '没有本人参加该活动的记录'
     const givenName = /^[\u3400-\u9fff]{3,4}$/.test(peer.name) ? peer.name.slice(1) : ''
     if ((!input.peerMajor && line.includes(peer.major)) || (input.peerName !== peer.name &&
       (line.includes(peer.name) || givenName && line.includes(givenName)))
-      || (!input.count && /上次|上回|又见面|好久不见|最近怎么样|老朋友|一起|咱俩|约个|下次约|约你|等你/.test(line))) return backup
+      || (!input.count && /上次|上回|又见面|好久不见|最近怎么样|老朋友|一起|咱俩|约个|下次约|约你|等你/.test(line))) return '使用了未经确认的身份或交往经历'
     // Specific campus news must go through the fact tool. Never put this catalog in model context.
     const world = this.host.world()
     const restricted = [...Object.values(world.dailyMenu).flat(), ...world.libraryBooks,
       ...calendar(this.host.meta.day).map(a => a.title),
       ...world.timetable.flatMap(c => [c.courseName, c.topic]),
       ...Object.values(world.bulletinBoards).flatMap(posts => posts.flatMap(p => [p.title, p.content]))]
-    if (restricted.some(value => value && line.includes(value)) || /《.+》/.test(line)) return backup
+    if (restricted.some(value => value && line.includes(value)) || /《.+》/.test(line)) return '具体校园信息需通过分享工具核实'
+  }
+
+  private speech(text: unknown, backup: string, input: SocialPromptInput, peer: Student, appointment = false) {
+    const line = casual(typeof text === 'string' ? redactText(text, this.client.config.secretValues()) : '', '')
+    if (this.speechIssue(line, input, peer, appointment)) return backup
+    if (input.justAte && /(?:^|[，。！ ]|我)(?:我)?(?:也|还|都|快|有点|真的|已经|正好)*(?:没吃|饿[死坏了着得啦啊]|肚子饿|空着肚子)/.test(line)
+      && !/[?？]/.test(line)) return appointment ? '' : '我刚吃过了。'
     return line
   }
 
@@ -333,22 +341,25 @@ export class SocialEngine {
       && !(f.kind === 'bulletin' && /午餐/.test(f.content) && (tick < 61 || tick >= 98)))
   }
 
-  private async decide(s: Student, prompt: string, tools: OpenAIFunctionTool[], fallback: Decision): Promise<Decision> {
+  private async decide(s: Student, prompt: string, tools: OpenAIFunctionTool[], fallback: Decision,
+      input: SocialPromptInput, peer: Student, context: readonly { text: string }[] = []): Promise<Decision> {
     const signal = this.host.runSignal()
     signal.throwIfAborted()
     if (!s.persona || !this.client.config.resolve(s.id)) return fallback
-    try {
-      const answer = await this.client.complete(s.id, { purpose: 'social', messages: [
-        { role: 'system', content: buildStudentSystemPrompt(s.persona, true) }, { role: 'user', content: prompt },
-      ], tools }, signal)
-      signal.throwIfAborted()
-      const json = record(answer.json) ? answer.json : undefined
-      const call = answer.calls[0] ?? { name: json?.name ?? json?.tool, args: json?.arguments ?? json?.args }
-      if (typeof call.name === 'string' && tools.some(t => t.function.name === call.name) && record(call.args)) {
-        return { name: call.name, args: call.args, source: 'model' }
-      }
-    } catch { signal.throwIfAborted() }
-    return { ...fallback, source: 'fallback', fallback: '模型不可用或回复未通过工具校验，采用本地规则' }
+    const result = await chooseSocialAction(this.client, s.id, [
+      { role: 'system', content: buildStudentSystemPrompt(s.persona, true) }, { role: 'user', content: prompt },
+    ], tools, fallback, signal, choice => {
+      const { openingLine, text, closingLine, reply } = choice.args
+      const line = choice.name === 'start_chat' ? openingLine : choice.name === 'reply_chat' ? text :
+        choice.name === 'end_chat' ? closingLine : ['accept_chat', 'decline_chat', 'respond_appointment'].includes(choice.name) ? reply : undefined
+      if (typeof line !== 'string') return
+      return this.speechIssue(redactText(line.trim(), this.client.config.secretValues()), input, peer,
+        choice.name === 'respond_appointment', context)
+    })
+    signal.throwIfAborted()
+    if (result.recovered) logDecision(s, { day: input.day, tick: input.tick, kind: 'chat', title: '模型重试成功',
+      reason: result.recovered, peerId: peer.id, source: 'model', result: '使用第二次回复' })
+    return result
   }
 
   private async encounter(pair: Pair, trigger: DecisionEntry['trigger'], planned?: { openingLine: string; maxRounds: number }): Promise<EncounterOutcome> {
@@ -399,7 +410,7 @@ export class SocialEngine {
     let offer: Decision = { name: 'pass_by', args: {} }
     if (first.score >= socialRules.talk) {
       offer = await this.decide(a, buildEncounterDecisionPrompt(prompt, cap), encounterTools(cap),
-        { name: 'start_chat', args: planned ?? { openingLine: hello, maxRounds: cap } })
+        { name: 'start_chat', args: planned ?? { openingLine: hello, maxRounds: cap } }, prompt, b)
     }
     this.host.runSignal().throwIfAborted()
     if (offer.name === 'pass_by') {
@@ -416,10 +427,10 @@ export class SocialEngine {
     const fallbackReply = interest && /喜欢|爱好|平时/.test(opening)
       ? interestsOf(b.persona).includes(interest) ? '我也喜欢' + hobbyActions[interest] + '。' : '我平时接触得不多。'
       : '嗯，怎么了？'
-    const localReply = opening === hello ? response : localAnswer(b, opening, fallbackReply)
+    const localReply = opening === hello ? response : localAnswer(b, opening, fallbackReply, this.memory.experiences(b.id, day - 6))
     const answer = second.score < socialRules.talk ? { name: 'decline_chat', args: { reply: decline } } :
       await this.decide(b, buildChatAcceptPrompt(replyPrompt, opening), CHAT_ACCEPT_TOOLS,
-        { name: 'accept_chat', args: { reply: localReply } })
+        { name: 'accept_chat', args: { reply: localReply } }, replyPrompt, a, [{ text: opening }])
     this.host.runSignal().throwIfAborted()
     const declined = answer.name === 'decline_chat'
     const reply = this.speech(answer.args.reply, declined ? decline : localReply, replyPrompt, a)
@@ -440,6 +451,10 @@ export class SocialEngine {
       maxSlots: Math.ceil(maxRounds / CHAT_ROUNDS_PER_TICK), roundsCompleted: 1, ended: false, appointmentIds: [], lines: [] }
     this.append(chat, a, opening, 1, tick)
     this.append(chat, b, reply, 1, tick)
+    if (answer.source && farewell.test(reply)) {
+      chat.endReason = '道别'
+      chat.endSource = answer.source
+    }
     if (!offer.source && !answer.source && !chat.leadFactId && !count &&
         (locale === 'outdoor_road_01' || readiness < socialRules.brief)) {
       chat.endReason = '简单问答后继续自己的事'
@@ -471,7 +486,7 @@ export class SocialEngine {
   }
 
   private invitationOptions(chat: ActiveChatSession, speaker: Student) {
-    if (chat.pendingInvitation || chat.attemptedInvitation || chat.appointmentIds.length) return []
+    if (chat.pendingInvitation || chat.attemptedInvitation || chat.invitationBlocked || chat.appointmentIds.length) return []
     if (/不打扰|再见|回头见|先走|先忙|先不约|不太方便|没空|下次再/.test(chat.lines.at(-1)?.text ?? '')) return []
     const ids = [chat.initiatorId, chat.responderId]
     if (ids.some((id, i) => (chat.scores?.[id] ?? 0) < socialRules.invite || !knownPeer(this.memory, id, ids[1 - i]).count)) return []
@@ -480,7 +495,8 @@ export class SocialEngine {
       ? !!hostHobby(speaker, chat.lines) : venues.some(venue => venue && matchesLocale(e.scope, venue))).map(e => e.id)
   }
 
-  private validateInvitation(chat: ActiveChatSession, s: Student, peer: Student, args: Record<string, unknown>): Invitation | undefined {
+  private validateInvitation(chat: ActiveChatSession, s: Student, peer: Student, args: Record<string, unknown>,
+    reject?: (reason: string) => undefined): Invitation | undefined {
     const { activityEventId, title, locale, day = chat.day, startTick, durationSlots, pitch } = args
     const input = this.prompt(s, peer, chat.locale, this.host.meta.tickInDay, socialRules.invite)
     const spokenPitch = this.speech(pitch, '', input, peer, true)
@@ -488,41 +504,44 @@ export class SocialEngine {
     if (typeof activityEventId !== 'string' || typeof locale !== 'string' || typeof title !== 'string' || !title.trim()
       || typeof day !== 'number' || !Number.isInteger(day) || day < chat.day || day > chat.day + 7
       || !spokenPitch || typeof startTick !== 'number' || !Number.isInteger(startTick)
-      || typeof durationSlots !== 'number' || !Number.isInteger(durationSlots) || durationSlots < 1
-      || (future ? startTick + durationSlots > 135 : startTick < this.earliest(chat, locale) || startTick + durationSlots > TICKS_PER_DAY)
-      || (!future && (/明[早晚天日]|后天|下周|下星期/.test(spokenPitch) || /周[一二三四五六日]/.test(spokenPitch) && !spokenPitch.includes(weekday(day))))
-      || !this.invitationOptions(chat, s).includes(activityEventId)) return
+      || typeof durationSlots !== 'number' || !Number.isInteger(durationSlots) || durationSlots < 1) return reject?.('日期、时长或邀约台词不合规')
+    if (!this.place(locale)) return reject?.('没有这个约定地点')
+    if (future ? startTick + durationSlots > 135 : startTick + durationSlots > TICKS_PER_DAY) return reject?.('结束时间太晚')
+    if (!future && startTick < this.earliest(chat, locale)) return reject?.('聊天结束后没有足够时间赶到')
+    if (!future && (/明[早晚天日]|后天|下周|下星期/.test(spokenPitch) ||
+        /周[一二三四五六日]/.test(spokenPitch) && !spokenPitch.includes(weekday(day)))) return reject?.('台词中的日期与提案不一致')
+    if (!this.invitationOptions(chat, s).includes(activityEventId)) return reject?.('当前话题或意愿不支持这项邀约')
     const hobby = activityEventId === 'hobby_together' ? hostHobby(s, chat.lines) : undefined
     if (activityEventId === 'hobby_together') {
       if (!hobby || locale !== s.dorm || durationSlots !== hobbySlots[hobby] ||
         (args.hobby !== undefined && args.hobby !== hobby) ||
-        (hobbyFromText(title + spokenPitch) ?? hobby) !== hobby) return
-    } else if (!chat.lines.some(line => topicVenue(line.text) === locale)) return
+        (hobbyFromText(title + spokenPitch) ?? hobby) !== hobby) return reject?.('爱好、寝室或活动时长不匹配')
+    } else if (!chat.lines.some(line => topicVenue(line.text) === locale)) return reject?.('约定地点与聊天话题不匹配')
     const event = campusEventRegistry.listPairActivities().find(e => e.id === activityEventId)
     const place = this.place(locale)
     if (!event || !place || event.scope.kind !== 'locales' || (event.scope.minParticipants ?? 1) > 2
-      || (event.scope.maxParticipants ?? 2) < 2) return
+      || (event.scope.maxParticipants ?? 2) < 2) return reject?.('该活动不支持在这里双人参加')
     const timetable = future ? coursesForDay(day, this.host.students()) : this.host.world().timetable
     for (const [person, other] of [[s, peer], [peer, s]]) {
-      if (future && startTick < (person.persona?.wakeTick ?? 45) + this.distance(person.dorm, locale)) return
+      if (future && startTick < (person.persona?.wakeTick ?? 45) + this.distance(person.dorm, locale)) return reject?.('起床后无法及时赶到')
       const eventArgs = { ...(event.timing.kind === 'bounded' ? { slots: durationSlots } : {}),
         ...(hobby ? { hobby } : {}), appointment_id: chat.id, partner_id: other.id }
-      if (!this.validActivityCall(activityEventId, person, other.id, place, startTick, durationSlots, eventArgs)) return
+      if (!this.validActivityCall(activityEventId, person, other.id, place, startTick, durationSlots, eventArgs)) return reject?.('不符合活动的开放条件或时长')
       const appointments = this.store.activeAppointmentsFor(person.id, day).map(a => ({ ...a, endTick: a.startTick + a.durationSlots }))
       if (activityEventId === 'dine_together') {
-        if (appointments.some(a => a.activityEventId === activityEventId && sameSitting(startTick, a.startTick))) return
+        if (appointments.some(a => a.activityEventId === activityEventId && sameSitting(startTick, a.startTick))) return reject?.('这顿饭已经有约了')
         if (!future) {
           const now = this.host.meta.tickInDay
           const meals = this.memory.experiences(person.id, day).filter(e => completedMeal(e, day, now))
           if (repeatsMeal(startTick, person.hunger, meals) || person.schedule.some(step =>
-            step.eventId === 'eat_at_canteen' && step.startTick >= now && sameSitting(step.startTick, startTick))) return
+            step.eventId === 'eat_at_canteen' && step.startTick >= now && sameSitting(step.startTick, startTick))) return reject?.('与已吃或已安排的餐次重复')
         }
       }
       const classes = timetable.filter(c => c.targetStudentIds.includes(person.id) && (future || c.endTick > chat.startTick))
       for (const locked of [...appointments, ...classes]) {
         const finish = startTick + durationSlots, lockedEnd = locked.endTick
         if (!(lockedEnd + this.distance(locked.locale, locale) <= startTick ||
-          finish + this.distance(locale, locked.locale) <= locked.startTick)) return
+          finish + this.distance(locale, locked.locale) <= locked.startTick)) return reject?.('与课程、已有约定或路程冲突')
       }
     }
     const when = (Math.ceil(day / 7) > Math.ceil(chat.day / 7) ? '下' : '') + appointmentTime(day, startTick)
@@ -594,7 +613,8 @@ export class SocialEngine {
     const answer = await this.decide(peer, buildAppointmentResponsePrompt(prompt,
       title, this.place(locale)!.name, startTick, durationSlots, pitch, day), APPOINTMENT_RESPONSE_TOOLS,
       { name: 'respond_appointment', args: { accept: localAccept,
-        reply: localAccept ? (curious ? '好呀，到时候你带我试试吧。' : '好呀，那就说好啦，到时候见。') : decline } })
+        reply: localAccept ? (curious ? '好呀，到时候你带我试试吧。' : '好呀，那就说好啦，到时候见。') : decline } },
+      prompt, s, chat.lines)
     this.host.runSignal().throwIfAborted()
     // A configured provider timing out is not consent. Offline students can
     // still choose explicitly using their own local rules.
@@ -628,7 +648,7 @@ export class SocialEngine {
       : chat.locale === 'indoor_library' ? '那我不打扰你了。' : '那我先走啦。'
     const text = localReplyLine(chat, s, peer, tick, exchange, goodbye,
       knownPeer(this.memory, peer.id, s.id), knownPeer(this.memory, s.id, peer.id),
-      knownHobbies(this.memory.dialogues(s.id), peer.id))
+      knownHobbies(this.memory.dialogues(s.id), peer.id), this.memory.experiences(s.id, chat.day - 6))
     const fact = facts.find(f => f.id === chat.leadFactId) ?? (/[？?]|什么|哪|怎么/.test(last.text) ? facts[0] : undefined)
     const end: Decision = { name: 'end_chat', args: { closingLine: goodbye } }
     const ordinary = text === goodbye ? end : { name: 'reply_chat', args: { text } }
@@ -666,7 +686,7 @@ export class SocialEngine {
         const tools = CHAT_TURN_TOOLS.filter(t => (t.function.name !== 'propose_appointment' || invitations.length)
           && (t.function.name !== 'share_information' || facts.length))
         const { text, goodbye, fallback } = this.localTurn(chat, s, peer, tick, facts, invitations.length > 0, exchange)
-        const choice = await this.decide(s, prompt, tools, fallback)
+        const choice = await this.decide(s, prompt, tools, fallback, input, peer, chat.lines)
         this.host.runSignal().throwIfAborted()
         if (choice.fallback) logDecision(s, { day: chat.day, tick, kind: 'chat', title: '本地接话',
           source: 'fallback', reason: choice.fallback, fallback: choice.fallback, peerId: peer.id })
@@ -677,14 +697,16 @@ export class SocialEngine {
           break
         }
         if (choice.name === 'propose_appointment' && !finalLine) {
-          const proposal = this.validateInvitation(chat, s, peer, choice.args)
+          let reason = '不符合邀约条件'
+          const proposal = this.validateInvitation(chat, s, peer, choice.args, message => { reason = message })
           if (proposal) {
             this.append(chat, s, proposal.pitch, round, tick)
             chat.pendingInvitation = { hostId: s.id, offer: proposal, source: choice.source === 'model' ? 'model' : 'rule' }
             continue
           }
+          chat.invitationBlocked = true
           logDecision(s, { day: chat.day, tick, kind: 'invitation', title: '未发出邀约', peerId: peer.id,
-            reason: '活动、话题或日程不合适', source: 'fallback', fallback: '改为简短回应' })
+            reason, source: 'fallback', fallback: '本次聊天不再提议，继续回应原话题' })
         }
         if (choice.name === 'share_information') {
           const fact = facts.find(f => f.id === choice.args.infoId)
@@ -697,9 +719,17 @@ export class SocialEngine {
             }
             continue
           }
+          logDecision(s, { day: chat.day, tick, kind: 'information', title: '未分享消息', peerId: peer.id,
+            reason: '消息不在本人可分享的列表内', source: 'fallback', fallback: '改为简短回应' })
         }
         const line = choice.name === 'reply_chat' ? choice.args.text ?? choice.args.reply : undefined
-        this.append(chat, s, this.speech(line, text, input, peer), round, tick)
+        const spoken = this.speech(line, text, input, peer)
+        this.append(chat, s, spoken, round, tick)
+        if (choice.source && farewell.test(spoken) || line === undefined && spoken === goodbye) {
+          chat.endReason = '道别'
+          chat.endSource = line === undefined ? 'fallback' : choice.source
+          break
+        }
         if (!input.count && !choice.source && s === a && !/[?？]/.test(text)
             && ((chat.scores?.[s.id] ?? 0) < socialRules.short || chat.locale === 'indoor_library' && round === chat.maxRounds)) {
           chat.endReason = '回应后继续原来的安排'
@@ -731,11 +761,13 @@ export class SocialEngine {
         })
         const introductions = disclosures(chat.lines, [a, b])
         const sharedFactIds = chat.lines.flatMap(l => l.factId ? [l.factId] : [])
-        const topic = chat.exchange && chat.lines[0].text === chat.exchange[1] ? chat.exchange[0] : chat.lines[0].text
+        const scripted = chat.exchange && chat.lines[0].text === chat.exchange[1] ? chat.exchange[0] : undefined
         for (const [s, peer] of [[a, b], [b, a]]) {
           const name = introductions.find(i => i.studentId === peer.id)?.name ?? knownPeer(this.memory, s.id, peer.id).name
-          const summary = `在${this.place(chat.locale)?.name ?? chat.locale}和${name ?? '一位同学'}聊到“${topic}”`
-            + (agreement.length ? `，还约好了${agreement.join('、')}。` : '。')
+          const gist = dialogueGist(chat.lines, s.id) ?? '简单打了招呼'
+          const topic = scripted ?? gist.split(' / ')[0]
+          const summary = `在${this.place(chat.locale)?.name ?? chat.locale}和${name ?? '一位同学'}交谈。 ${gist}`
+            + (agreement.length ? ` 还约好了${agreement.join('、')}。` : '')
           this.memory.recordDialogue(s.id, { day: chat.day, tick: chat.startTick, locale: chat.locale, peerIds: [peer.id],
             summary, lines, topic, introductions, sharedFactIds, slots: endTick - chat.startTick }, chat.id)
           logDecision(s, { day: chat.day, tick: endTick, kind: 'chat', title: '结束交谈', peerId: peer.id,

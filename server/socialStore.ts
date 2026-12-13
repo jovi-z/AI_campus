@@ -40,6 +40,8 @@ export interface ActiveChatSession extends ActiveChatSummary {
   endSource?: 'rule' | 'model' | 'fallback'
   scores?: Record<string, number>
   attemptedInvitation?: boolean
+  /** Keep an infeasible proposal from derailing the rest of the conversation. */
+  invitationBlocked?: boolean
   /** Keep the local dialogue consistent across turns and process restarts. */
   exchange?: [string, string, string, string, string]
   /** Manual encounters may begin between playback frames of the first slot. */

@@ -161,6 +161,37 @@ function current(engine: CampusSimulationEngine, id: string) {
 const turnToInvite = (id: string, turn: number) =>
   id === a && turn === 1 ? { name: 'propose_appointment', args: proposal } : undefined
 
+test('an invented lecture visit is corrected before playback, and a spoken farewell ends the chat', async t => {
+  const { engine, requests } = await setup(t, { script: {
+    openingLine: '你看到讲座的公告了吗？', greeting: '你去听了吗？',
+    turn: (id, turn) => ({ name: 'reply_chat', args: { text: id === b ? '那我先走了。' :
+      turn === 1 ? '我去了，方砚老师带大家从窗户看校园建筑。' : '没去成，忙着改程序。' } }),
+  } })
+  await engine.triggerEncounter(a, b)
+  const [chat] = engine.social.activeChatsFor(1)
+  assert.equal(requests.length, 5)
+  assert.deepEqual(chat.lines.slice(2).map(line => line.text), ['没去成，忙着改程序。', '那我先走了。'])
+  assert.ok(engine.students[0].decisionLog!.some(d => d.title === '模型重试成功' && d.reason.includes('参加')))
+  assert.doesNotMatch(JSON.stringify(requests[3].messages), /从窗户看/)
+  await engine.stepTick()
+  assert.equal(engine.social.activeChatsFor(1).length, 0)
+  assert.equal(requests.length, 5)
+  assert.doesNotMatch(JSON.stringify(engine.getStudentMemory(b).dialogueMemories), /从窗户看/)
+})
+
+test('a rejected proposal has a specific cause and cannot keep interrupting the same conversation', async t => {
+  const { engine, requests } = await setup(t, { script: {
+    turn: (id, turn) => id === a && turn === 1 ?
+      { name: 'propose_appointment', args: { ...proposal, startTick: meetingTick } } : undefined,
+  } })
+  await engine.triggerEncounter(a, b)
+  await engine.stepTick()
+  assert.ok(requests.length >= 5)
+  assert.equal(requests.filter(r => r.tools.includes('propose_appointment')).length, 1)
+  assert.ok(engine.students[0].decisionLog!.some(d => d.title === '未发出邀约' && d.reason.includes('赶到')))
+  assert.equal(engine.social.visibleAppointments(1).length, 0)
+})
+
 test('one-sided encounter requests stay with the selected student and evaluate each side before model calls', async t => {
   const { engine, requests } = await setup(t, { unfamiliar: true })
   assert.equal((await engine.triggerEncounter('student_03')).status, 'unavailable')
@@ -462,24 +493,24 @@ test('an invitation at line four awaits a real reply after restart and cannot be
 })
 
 test('two students pause on the road and each resumes exactly the remaining journey', async t => {
-  const { engine } = await setup(t, { venue: classroom, walkTo: lake, script: { rounds: 2 } })
-  const totalSlots = engine.topology.slots_10min[classroom][lake]
+  const { engine } = await setup(t, { venue: library, walkTo: dining, script: { rounds: 2 } })
+  const totalSlots = engine.topology.slots_10min[library][dining]
   assert.ok(totalSlots > 1)
   await engine.stepTick()
   assert.ok(engine.snapshot().students.slice(0, 2).every(s => s.locale === 'outdoor_road_01'))
   await engine.triggerEncounter(a, b)
   for (const student of engine.students.slice(0, 2)) {
-    assert.deepEqual(student.interruptedTrip, { fromLocale: classroom, targetLocale: lake, totalSlots,
+    assert.deepEqual(student.interruptedTrip, { fromLocale: library, targetLocale: dining, totalSlots,
       remainingSlots: totalSlots - 1, elapsedRatio: 1 - (totalSlots - 1) / totalSlots })
   }
   await engine.stepTick()
   for (const id of pair) {
     assert.equal(current(engine, id).eventId, 'resume_move')
     assert.equal(current(engine, id).slots, totalSlots - 1)
-    assert.equal(current(engine, id).args.target_locale, lake)
+    assert.equal(current(engine, id).args.target_locale, dining)
   }
   await stepTo(engine, meetingTick + totalSlots + 1)
-  assert.ok(engine.students.slice(0, 2).every(s => s.locale === lake && !s.interruptedTrip))
+  assert.ok(engine.students.slice(0, 2).every(s => s.locale === dining && !s.interruptedTrip))
 })
 
 test('bound providers alternate, both remember every spoken line, and affinity waits until the dream', async t => {
@@ -999,7 +1030,7 @@ test('unconfigured students can complete a real conversation locally', async t =
 })
 
 test('walkers on distant outdoor roads cannot trigger a remote chat', async t => {
-  const { engine, requests } = await setup(t, { venue: classroom, walkTo: { [a]: lake, [b]: 'indoor_flower_cafe' } })
+  const { engine, requests } = await setup(t, { venue: 'indoor_flower_cafe', walkTo: { [a]: 'home_01', [b]: 'home_02' } })
   await engine.stepTick()
   const [left, right] = engine.snapshot().students
   assert.equal(left.locale, 'outdoor_road_01')

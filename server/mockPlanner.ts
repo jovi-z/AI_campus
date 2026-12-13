@@ -1,5 +1,6 @@
 import { campusEventRegistry, matchesLocale } from '../src/events'
 import { coursesForDay } from '../src/shared/timetable'
+import { HUNGRY, LOW_ENERGY } from '../src/shared/studentNeeds'
 import { hobbyActions, hobbyAvailable, hobbyByDorm, hobbySlots, interestsOf } from '../src/shared/hobbies'
 import {
   TICKS_PER_DAY, type PlannerContext, type PlannerPort, type ScheduleStep, type ValidationIssue,
@@ -173,8 +174,8 @@ export class MockPlanner implements PlannerPort {
 /** Work from the student's own leads. Inspecting a notice ends the segment so
  * the next decision can use what they actually read, including a closed venue. */
 function activityWindows(ctx: PlannerContext, freeUntil: (locale: string) => number) {
-  if (!ctx.activityOptions?.length || ctx.requestedDestination || ctx.student.energy <= 20 ||
-      ctx.student.hunger >= 75 || ctx.currTick < 42) return []
+  if (!ctx.activityOptions?.length || ctx.requestedDestination || ctx.student.energy <= LOW_ENERGY ||
+      ctx.student.hunger >= HUNGRY || ctx.currTick < 42) return []
   return ctx.activityOptions.flatMap(option => {
     if (ctx.day < option.day || ctx.day > option.untilDay) return []
     const event = campusEventRegistry.get(option.action)
@@ -308,7 +309,7 @@ export function planFallbackSegment(ctx: PlannerContext, schedule: readonly Sche
     cursor.fillUntil(upcoming.startTick, '提前翻翻讲义。')
     const available = Math.min(upcoming.endTick, departBy(classroom)) - cursor.tick
     cursor.append('attend_class', { slots: Math.min(9, available) }, upcoming.courseName)
-  } else if (ctx.student.energy <= 20) {
+  } else if (ctx.student.energy <= LOW_ENERGY) {
     visit(cursor, leaveBy(ctx.student.dorm), { locale: ctx.student.dorm, eventId: 'sleep_in_dorm', duration: 4,
       note: '有点累，先补个觉。', after: '慢慢醒醒神。', restSlots: 1 })
   } else {

@@ -34,6 +34,43 @@ test('restart resumes a walk, persona, and dialogue at the saved clock boundary'
   assert.equal(restored.students[0].locale, target)
 })
 
+test('an older rounded-up walk and its recording resume intact, while a new walk uses the nearest slot', async t => {
+  const topology = JSON.parse(readFileSync(new URL('../../public/campus_topology.json', import.meta.url), 'utf8'))
+  const legacy = structuredClone(topology)
+  for (const from of topology.locales) for (const to of topology.locales) {
+    legacy.slots_10min[from.id][to.id] = Math.ceil(topology.minutes[from.id][to.id] / 10)
+  }
+  const options = { rng: () => 1, sparse: true, stateDir: isolatedState(t), startTick: 45, env: {} }
+  const before = await CampusSimulationEngine.create({ ...options, topology: legacy })
+  const target = 'indoor_dining_hall'
+  const student = before.students[1]
+  assert.equal(legacy.slots_10min[student.dorm][target], 2)
+  assert.equal(topology.slots_10min[student.dorm][target], 1)
+  await before.stepTick()
+  assert.equal(student.destination, target)
+  const recording = before.recordings.active!
+  const prior = before.recordings.get(recording.id)
+  const position = before.snapshot().students[1].position
+  before.dispose()
+
+  const after = await CampusSimulationEngine.create(options)
+  t.after(() => after.dispose())
+  assert.equal(after.recordings.active?.id, recording.id)
+  assert.deepEqual(after.snapshot().students[1].position, position)
+  assert.equal(after.students[1].destination, target)
+  await after.stepTick()
+  assert.equal(after.students[1].locale, target)
+  const continued = after.recordings.get(recording.id)
+  assert.equal(continued.frameCount, prior.frameCount + 1)
+  assert.deepEqual(continued.frames.slice(0, prior.frameCount), prior.frames)
+  assert.equal(after.recordings.importRecording(prior).mapHashMismatch, undefined)
+
+  const fresh = await CampusSimulationEngine.create({ ...options, stateDir: null })
+  t.after(() => fresh.dispose())
+  await fresh.stepTick()
+  assert.equal(fresh.students[1].locale, target)
+})
+
 test('reopening a partially consolidated midnight finishes each dream once without planning for sleepers', async t => {
   const directory = isolatedState(t)
   const restart = isolatedState(t)

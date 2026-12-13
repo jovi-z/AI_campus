@@ -367,8 +367,30 @@ test('playback interpolates on the walking polyline and a paused fractional inte
   now += 5000
   await engine.interruptAgent(first.id, '停下来问路')
   assert.deepEqual(engine.snapshot().students[0].position, paused)
-  assert.equal(first.interruptedTrip?.remainingSlots, original.slots)
+  assert.equal(original.slots, 2)
+  assert.equal(first.interruptedTrip?.remainingSlots, 1)
+  assert.equal(first.schedule[first.activeStepIndex].slots, 1)
   assert.equal(first.interruptedTrip?.elapsedRatio, 0.625 / original.slots)
+})
+
+test('an interruption rounds remaining physical minutes once, not the rounded slot reservation twice', async t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const engine = await CampusSimulationEngine.create({ msPerTick: 2000, env: {}, rng: () => 1 })
+  t.after(() => engine.dispose())
+  const student = engine.students[0]
+  assert.equal(student.destination, hall)
+  assert.equal(student.schedule[0].slots, 2)
+  await engine.play()
+  now = 500
+  await engine.pause()
+  await engine.interruptAgent(student.id, '问路')
+  // 15.56605 min × 7/8 leaves 13.62 min, despite 1.75 reserved slots.
+  assert.equal(student.interruptedTrip?.elapsedRatio, 0.125)
+  assert.equal(student.interruptedTrip?.remainingSlots, 1)
+  await engine.stepTick()
+  assert.equal(student.locale, hall)
+  assert.equal(student.interruptedTrip, undefined)
 })
 
 test('a two-slot walk started between ticks can resume its final slot before midnight', async t => {
@@ -379,7 +401,7 @@ test('a two-slot walk started between ticks can resume its final slot before mid
   await engine.play()
   now += 800
   await engine.pause()
-  const destination = 'home_06'
+  const destination = hall
   assert.equal(topology.slots_10min[dorm][destination], 2)
   await engine.dispatch({ type: 'move', agentId: 'student_01', destination })
   await engine.stepTick()

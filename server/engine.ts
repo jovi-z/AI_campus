@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
-import { CampusRoutes, routeMinutes, walkProgress, type CampusTopology, type Point } from '../src/campusRoutes'
+import { CampusRoutes, routeMinutes, walkingSlots, walkProgress, type CampusTopology, type Point } from '../src/campusRoutes'
 import { hobbyActions, hobbyByDorm } from '../src/shared/hobbies'
 import { TIMETABLE_VERSION } from '../src/shared/timetable'
 import { campusEventRegistry, type EventRuntimeContext } from '../src/events'
 import type { CampusWeather, StudentFrame } from '../src/shared/protocol'
 import { settleStudents } from '../src/shared/studentPlaces'
 import { campusStudents } from '../src/shared/students'
+import { HUNGRY, LOW_ENERGY, needReminder } from '../src/shared/studentNeeds'
 import {
   BASE_MS_PER_TICK, CHAT_ROUNDS_PER_TICK, KERNEL_VERSION, SLOT_MINUTES, TICKS_PER_DAY,
   type PauseRequest, type PauseTarget,
@@ -15,7 +16,7 @@ import {
   type ServerToClientMsg, type StudentKernelSnapshot, type WorldMeta, type PlannerContext, type WorldResetOptions,
 } from '../src/shared/simContracts'
 import type { RecordedTickFrame } from '../src/shared/recordingContracts'
-import { MockPlanner, planFallbackSegment, planMealSegment } from './mockPlanner'
+import { MockPlanner, planFallbackSegment } from './mockPlanner'
 import { runValidationBarrier } from './validator'
 import { endLocale, ScheduleTools } from './scheduleTools'
 import { SocialEngine } from './socialEngine'
@@ -37,7 +38,8 @@ import { prunePerceptions, readActivity, senseEnvironment } from './environment/
 import { CONCERT_STAGE } from '../src/shared/activities'
 import { dream_consolidate } from './dream'
 import { currentContext, logDecision, personalView, protectLog, selectMemories } from './decisions'
-import { urgentMeal } from './meals'
+import { mealEvent, urgentMeal } from './meals'
+import { needsBreak } from './needs'
 import { pauseReached, pauseTarget } from './autoPause'
 import { ensureGoals, expireGoals, finishGoals, matchesGoal, restoreFacts, syncGoals } from './motivation'
 import { library } from './library'
@@ -686,13 +688,10 @@ export class CampusSimulationEngine {
     const experiences = this.memory.experiences(student.id, ctx.day)
     const draft = new ScheduleTools(ctx, student.schedule, undefined, experiences)
     const configured = this.sparsePlanner instanceof LlmPlanner && !!this.config.resolve(student.id)
-    // A very hungry student can take a real meal break at a free boundary, even
-    // with a model bound. planMealSegment protects trips, classes and promises.
-    if (configured && urgentMeal(student.hunger, ctx.currTick)) {
-      const steps = planMealSegment(ctx, draft.schedule, this.getWorldState().timetable, experiences)
-      if (steps.length && draft.execute('plan_schedule_segment', { steps }).ok) {
-        return { student, draft, attempts: 0, errors: [] as string[], model: false, fallback: undefined, recollections: undefined }
-      }
+    if (urgentMeal(student.hunger, ctx.currTick) || student.energy <= LOW_ENERGY) {
+      const recovery = needsBreak(ctx, student.schedule, this.getWorldState().timetable, experiences)
+      if (recovery) return { student, draft: recovery, attempts: 0, errors: [] as string[], model: false,
+        fallback: undefined, recollections: undefined }
     }
     if (!this.sparsePlanner || this.sparsePlanner instanceof LlmPlanner && !configured ||
         ctx.currTick >= 135 || requestedDestination) {
@@ -761,8 +760,10 @@ export class CampusSimulationEngine {
       : goals.length ? '利用这段时间推进「' + goals[0].title + '」。'
       : activity?.eventId === 'attend_class' ? '安排上课并预留路程。'
       : activity?.eventId === 'practice_hobby' ? '这段空档够回寝室' + hobbyActions[hobbyByDorm[activity.locale]] + '。'
-      : activity?.eventId === 'eat_at_canteen' ? (student.hunger >= 75
+      : activity?.eventId === 'eat_at_canteen' ? (student.hunger >= HUNGRY
         ? '饥饿已达 ' + Math.round(student.hunger) + '，赶得上后续安排，先去吃饭。' : '这段时间安排去食堂吃饭。')
+      : student.energy <= LOW_ENERGY && (first.eventId === 'idle' || first.eventId === 'sleep_in_dorm')
+        ? '精力只剩 ' + Math.round(student.energy) + '，先休息一会儿。'
       : activity?.eventId === 'sleep_in_dorm' ? '回宿舍休息。'
       : activity ? '趁这段空档去' + this.localeName(activity.locale) + '，' +
         (campusEventRegistry.get(activity.eventId)?.name ?? '安排活动') + '。'
@@ -932,7 +933,9 @@ export class CampusSimulationEngine {
     const approach = student.schedule[student.activeStepIndex]?.approachForAppointmentId ?? student.interruptedTrip?.approachForAppointmentId
     return { fromLocale: walk.from, targetLocale: walk.target, totalSlots: walk.totalSlots, elapsedRatio,
       ...(approach ? { approachForAppointmentId: approach } : {}),
-      remainingSlots: Math.max(1, Math.ceil(walk.totalSlots * (1 - elapsedRatio) - 1e-10)) }
+      // The original reservation was already rounded. Only the actual distance
+      // left determines the cost of resuming, including between-tick stops.
+      remainingSlots: Math.max(1, walkingSlots(walk.minutes * (1 - elapsedRatio), SLOT_MINUTES)) }
   }
 
   /** Keep feasible plans on either side of each shared commitment, leaving real travel time in each gap. */
@@ -1271,7 +1274,7 @@ export class CampusSimulationEngine {
     const next = student.schedule[student.activeStepIndex]
     if (!this.sparsePlanner || next?.eventId !== 'idle' || next.startTick !== tick ||
         next.approachForAppointmentId || student.interruptedTrip || student.appointmentId ||
-        student.schedule[student.activeStepIndex + 1] || student.hunger >= 75 || student.energy <= 20 ||
+        student.schedule[student.activeStepIndex + 1] || student.hunger >= HUNGRY || student.energy <= LOW_ENERGY ||
         (counts[id] ?? 0) >= 2 || !student.perceptions?.some(p => !p.processed && p.interest >= 70) ||
         !student.activityOptions?.some(o => o.day <= this.meta.day && o.startTick < next.endTick && tick < o.endTick)) return
     const reason = '刚注意到感兴趣的活动，趁休息时间重新考虑。'
@@ -1279,6 +1282,48 @@ export class CampusSimulationEngine {
     this.memory.cancelStep(id, this.meta.day, next, reason)
     student.schedule.splice(student.activeStepIndex, 1)
     logDecision(student, { day: this.meta.day, tick, kind: 'perception', title: '重新考虑空档', reason, source: 'rule' })
+  }
+
+  /** Recheck a pre-booked stretch at each slot boundary, including immediately
+   * after a class or walk. A gap is handled by decide() instead. */
+  private addressNeeds(student: StudentKernelSnapshot) {
+    const { day, tickInDay: tick } = this.meta
+    if ((!urgentMeal(student.hunger, tick) && student.energy > LOW_ENERGY) || student.chatPartnerId ||
+        student.appointmentId || student.interruptedTrip || this.walks.has(student.id)) return false
+    const current = student.schedule[student.activeStepIndex]
+    if (!current || current.startTick > tick || current.endTick <= tick) return false
+    const draft = needsBreak(this.plannerContext(student), student.schedule, this.getWorldState().timetable,
+      this.memory.experiences(student.id, day))
+    if (!draft) return false
+    if (current.startTick < tick) {
+      const reason = draft.removed.find(r => r.step === current)!.reason
+      campusEventRegistry.get(current.eventId)?.handlers?.onInterrupt?.(this.context(student, current), current.args,
+        reason, tick - current.startTick)
+      this.remember(student, current, reason)
+    }
+    this.commitEdits(student, draft)
+    student.activeStepIndex = student.schedule.findIndex(s => s.startTick === tick)
+    this.logPlan(student, draft, false)
+    return true
+  }
+
+  private alertNeeds(student: StudentKernelSnapshot, prior: { hunger: number; energy: number }) {
+    const active = student.schedule[student.activeStepIndex]
+    const reminder = needReminder(student)
+    if (!reminder || !active || active.eventId === 'sleep_in_dorm') return
+    const { day, tickInDay: tick } = this.meta
+    const hungry = student.hunger >= HUNGRY
+    const title = hungry ? '饥饿提醒' : '精力提醒'
+    const continued = hungry ? prior.hunger >= HUNGRY : prior.energy <= LOW_ENERGY
+    // The log survives restart. Suppress repeated warnings while waiting for
+    // a class to end or when energy fluctuates near the threshold.
+    if (student.decisionLog?.some(l => l.day === day && l.title === title && (continued || tick - l.tick < 6))) return
+    const eating = mealEvent(active.eventId)
+    const result = eating ? '正在用餐。' : active.eventId === 'attend_class' ? '下课后再调整。'
+      : student.appointmentId || active.approachForAppointmentId ? '先履行约定。'
+      : student.destination ? '正在前往' + this.localeName(student.destination) : student.status
+    logDecision(student, { day, tick, kind: 'plan', title, source: 'rule', reason: reminder, result })
+    if (!student.chatPartnerId && !student.appointmentId && !eating) this.say(student, reminder)
   }
 
   private async advanceOneTick() {
@@ -1292,6 +1337,7 @@ export class CampusSimulationEngine {
     const publishing = (student: StudentKernelSnapshot) =>
       Number(student.schedule[student.activeStepIndex].eventId === 'post_campus_bulletin')
     const occupied = new Map(this.students.map(s => [s.id, s.schedule[s.activeStepIndex]]))
+    const priorNeeds = new Map(this.students.map(s => [s.id, { hunger: s.hunger, energy: s.energy }]))
     // A short path may pass within earshot even when both endpoints are indoors.
     for (const s of this.students) if (this.walks.has(s.id)) this.sense(s, .5)
     for (const student of [...this.students].sort((a, b) => publishing(b) - publishing(a))) {
@@ -1326,6 +1372,7 @@ export class CampusSimulationEngine {
         const old = occupied.get(s.id)!
         // A one-slot appointment can still be inside its grace window at its nominal end.
         if (typeof old.args.appointment_id === 'string' && this.social.appointment(old.args.appointment_id)?.status === 'accepted') return false
+        if (this.addressNeeds(s)) return true
         return !s.chatPartnerId && (old.endTick <= endTick || !s.schedule.includes(old) ||
           activated.some(a => a.participantIds.includes(s.id)))
       })
@@ -1337,6 +1384,7 @@ export class CampusSimulationEngine {
         await this.activateSparse(finished)
       }
       await this.scanEncounters()
+      for (const s of this.students) this.alertNeeds(s, priorNeeds.get(s.id)!)
     }
     this.checkPauseTarget()
     this.commitFrame(0)

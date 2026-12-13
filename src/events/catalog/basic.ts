@@ -34,7 +34,7 @@ export const basicEvents = [
     scope: { kind: 'global' },
     timing: {
       kind: 'dynamic',
-      description: '由校园拓扑距离表预计算固定帧数',
+      description: '查校园路程表，按整段步行分钟数除以 10 后四舍五入，不同地点至少一帧',
       computeSlots: (ctx, args) => {
         const dest = String(args.target_locale ?? '')
         if (!dest || dest === ctx.locale) return 0
@@ -76,7 +76,7 @@ export const basicEvents = [
     scope: { kind: 'global' },
     timing: {
       kind: 'dynamic',
-      description: '按中断时记录的剩余时间片数计算',
+      description: '按中断时记录的剩余时间片数计算，剩余路程依实际分钟数四舍五入，至少一帧',
       computeSlots: (_ctx, args) => {
         return typeof args.remaining_slots === 'number' ? args.remaining_slots : 0
       },

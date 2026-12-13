@@ -57,8 +57,16 @@ for (const [venue, end, factor] of [[classroom, 60, '刚下课'], [canteen, 67, 
     }
     for (let i = 0; i < 4 && engine.social.activeChatsFor(1).length; i++) await engine.stepTick()
     assert.ok(engine.students.slice(0, 2).every(s => s.destination === s.dorm))
-    for (let i = 0; i < engine.topology.slots_10min[venue].home_01; i++) await engine.stepTick()
-    assert.ok(engine.students.slice(0, 2).every(s => s.locale === s.dorm))
+    // The two routes need not round to the same number of frames.
+    const pair = engine.students.slice(0, 2)
+    const cost = (s: typeof pair[number]) => engine.topology.slots_10min[venue][s.dorm]
+    for (let elapsed = 1; elapsed <= Math.max(...pair.map(cost)); elapsed++) {
+      await engine.stepTick()
+      for (const s of pair) {
+        if (elapsed === cost(s)) assert.equal(s.locale, s.dorm)
+        else if (elapsed < cost(s)) assert.equal(s.destination, s.dorm)
+      }
+    }
   })
 }
 

@@ -4,6 +4,7 @@ import {
 import type { CampusWeather } from './shared/protocol'
 import { districtNames, type DistrictId } from './renderer/cityLayout'
 import { weekday, type CampusActivity } from './shared/activities'
+import { needReminder } from './shared/studentNeeds'
 import { LocalCampusBridge, type CampusBridge, type CampusWorldFrame, type StudentFrame } from './campusBridge'
 import type { CampusTopology } from './campusRoutes'
 import { campusEndpoint, WebSocketCampusBridge } from './wsCampusBridge'
@@ -102,6 +103,10 @@ function renderInspector(meta: WorldMeta | undefined, student: StudentKernelSnap
   }
   const current = student.schedule[student.activeStepIndex]
   const active = current && current.startTick <= meta.tickInDay && current.endTick > meta.tickInDay ? current : undefined
+  const reminder = needReminder(student, active?.eventId)
+  const notice = element('needs-reminder')
+  if (notice.textContent !== reminder) notice.textContent = reminder
+  notice.hidden = !reminder
   const start = student.schedule.findIndex(step => step.endTick > meta.tickInDay)
   element('step-progress').textContent = active ? `${meta.tickInDay - active.startTick}/${active.slots} 帧` : ''
   const visibleSteps = replay ? student.schedule : start < 0 ? [] : student.schedule.slice(start, start + 4)
@@ -319,12 +324,12 @@ function connectViewer(
     const target = destination.value
     const minutes = student && topology.minutes[student.locale]?.[target]
     const slots = student && topology.slots_10min[student.locale]?.[target]
-    const duration = meta && slots !== undefined ? slots * meta.slotMinutes : Math.ceil(minutes ?? 0)
+    const duration = meta && slots !== undefined ? slots * meta.slotMinutes : Math.round(minutes ?? 0)
     const travelTime = element('travel-time')
     travelTime.textContent = student?.destination ? (student.destination === target ? '前往中' : '步行中')
       : student && student.locale === target ? '已在此处' : duration ? `约 ${duration} 分钟` : ''
     travelTime.title = meta && !student?.destination && minutes && slots
-      ? `预计步行 ${Math.ceil(minutes)} 分钟，日程占用 ${slots} 个时间片（${duration} 分钟）` : ''
+      ? `预计步行 ${minutes.toFixed(1)} 分钟，日程四舍五入后至少占 1 帧，本次 ${slots} 帧（${duration} 分钟）` : ''
     move.disabled = bridge instanceof ReplayCampusBridge || !student || (student.destination ?? student.locale) === destination.value
     speak.disabled = bridge instanceof ReplayCampusBridge || !student
   }

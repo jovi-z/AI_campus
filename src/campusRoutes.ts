@@ -56,6 +56,12 @@ export interface WalkSample {
   fraction: number
 }
 
+/** Round one entire journey (or the distance still to walk), never individual
+ * edges. Any positive distance must occupy at least one simulation tick. */
+export function walkingSlots(minutes: number, slotMinutes: number) {
+  return minutes === 0 ? 0 : Math.max(1, Math.round(minutes / slotMinutes))
+}
+
 /** A resumed walk starts at its interrupted position and rejoins whole-slot timing at the next boundary. */
 export function walkProgress(walk: { startRatio: number; startTime: number; endTick: number; totalSlots: number }, time: number) {
   const firstBoundary = Math.min(walk.endTick, Math.floor(walk.startTime) + 1)

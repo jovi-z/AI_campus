@@ -40,6 +40,20 @@ const drink = fact('activity', cafe, '桂花生椰拿铁')
 const lecture = fact('bulletin', classroom, '公共讲座：一扇窗的四季')
 const book = fact('book', library, '校园树木笔记')
 
+test('a late question about running gets a grounded answer before saying goodbye', async t => {
+  const { a, b, say, reply } = await fixture(t)
+  say(a, '吃完啦？')
+  say(b, '嗯，你呢？')
+  say(a, '准备去运动。')
+  say(b, '你晨跑一般跑多久？')
+  assert.match(reply(a, b), /体力/)
+  const run = { id: 'ran', day: 2, tick: 50, eventId: 'jog_at_sports_field',
+    locale: 'outdoor_sports_field', summary: '晨跑', details: { minutes: 40, status: 'completed' } }
+  assert.match(localAnswer(a, '你晨跑一般跑多久？', '', [run]), /40分钟/)
+  run.details.status = 'interrupted'
+  assert.doesNotMatch(localAnswer(a, '你晨跑一般跑多久？', '', [run]), /40分钟/)
+})
+
 test('café sign dialogue stays on the drink, not a classroom announcement or an unrelated book', async t => {
   const { a, b, chat, say, reply } = await fixture(t)
   a.knownFacts = [lecture]

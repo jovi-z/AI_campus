@@ -85,8 +85,11 @@ test('a bound model yields one open gap to an urgent meal, then resumes planning
   await engine.updateLlmConfig({ providers: [{ id: 'local', name: 'local', model: 'test', baseUrl: 'http://campus.localhost/v1' }],
     studentProviders: { [student.id]: 'local' } })
   const gap = student.schedule.at(-1)!.endTick
+  // Cross the threshold at the gap itself. Crossing earlier can now
+  // interrupt an optional activity before this planning boundary.
+  while (engine.meta.tickInDay < gap - 1) await engine.stepTick()
   student.hunger = 95
-  while (engine.meta.tickInDay < gap) await engine.stepTick()
+  await engine.stepTick()
   const meal = student.schedule.at(-1)!
   assert.equal(meal.eventId, eat)
   assert.equal(requests, 0)

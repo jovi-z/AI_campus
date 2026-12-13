@@ -26,7 +26,7 @@ Open the URL printed by Vite in a browser with WebGL 2. The viewer connects to `
 
 A new campus starts at 07:30 (tick 45). Run `START_TICK=0 pnpm run server` to start a new campus at midnight. The server resumes existing state from `.local/world_state/`. To try another starting time with a separate save, set `CAMPUS_STATE_DIR` to a new directory inside this project.
 
-For maintenance, start with `CAMPUS_START_PAUSED=1 pnpm run server` and press play when ready. The viewer retries a lost connection and flags a kernel version mismatch. The health endpoint and new recordings include `kernelVersion`. Older recordings remain readable. The model settings dialog and `GET /api/llm/stats` report in-memory call counts, retries, timeouts and latency by student and purpose since startup. Planning requests default to 40 seconds and other requests to 20 seconds. Explicit provider timeouts take precedence.
+For maintenance, start with `CAMPUS_START_PAUSED=1 pnpm run server` and press play when ready. The viewer retries a lost connection and flags a kernel version mismatch. The health endpoint and new recordings include `kernelVersion`. Older recordings remain readable. The model settings dialog and `GET /api/llm/stats` report in-memory call counts, retries, timeouts and latency by student and purpose since startup. Default timeouts are 40 seconds for planning, 30 for social decisions and 20 for dreams. Explicit provider timeouts take precedence. A social decision may retry once after transient errors or an unusable reply. The extra request may incur charges.
 
 Students use completed actions to recall meals, reading and classes. A shared meal counts toward both students' needs. Students can confirm appointments up to seven days ahead. These appear in the handbook immediately and enter each daily schedule on the agreed day.
 
@@ -68,7 +68,7 @@ Select a student to follow them. **取消跟随** frees the camera while keeping
 
 The checked-in `public/campus_map.json` contains the sealed scene document. `public/campus_topology.json` supplies named destinations, their arrival nodes and props, an undirected walking graph, and three locale-to-locale matrices. Both files use the same map identity and content hash. Edge polylines and graph node positions use unfolded map coordinates, including indoor doors.
 
-Look up `minutes[origin][destination]` for shortest walking time. `slots_5min` and `slots_10min` give the count of discrete ticks, rounded up once for the complete trip. A trip to the same locale takes zero ticks. Campus roads, doors and indoor aisles use half the original town travel times. Of 105 distinct pairs, 49 take one ten-minute tick, 55 take two, and one takes three.
+Look up `minutes[origin][destination]` for shortest walking time. `slots_5min` and `slots_10min` round the complete trip to the nearest tick, with halves rounded up. A trip takes at least one tick unless both endpoints are the same locale, which takes zero ticks. Campus roads, doors and indoor aisles use half the original town travel times. Of 105 distinct pairs, 91 take one ten-minute tick and 14 take two.
 
 ## Weekly timetable and dorm hobbies
 

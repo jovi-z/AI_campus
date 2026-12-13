@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { CampusRoutes, routeMinutes, type CampusTopology } from '../../src/campusRoutes'
+import { CampusRoutes, routeMinutes, walkingSlots, type CampusTopology } from '../../src/campusRoutes'
 import { campusEventRegistry } from '../../src/events'
 import { hobbyByDorm, hobbySlots, interestsOf } from '../../src/shared/hobbies'
 import { defaultPersonas } from '../../src/shared/students'
@@ -97,19 +97,28 @@ test('solo practice requires the right room, equipment and hours, and cannot cre
   }
 })
 
+test('walking rounds to the nearest slot with half ties up and a minimum for any positive distance', () => {
+  for (const length of [5, 10]) {
+    assert.deepEqual([0, 0.01, 0.49, 1, 1.4999, 1.5, 2.1, 2.5].map(t => walkingSlots(t * length, length)),
+      [0, 1, 1, 1, 1, 2, 2, 3])
+  }
+})
+
 test('route interpolation and both slot matrices agree for every door-to-door path', () => {
   const routes = new CampusRoutes(topology)
-  const histogram = [0, 0, 0, 0]
-  for (const [i, a] of topology.locales.entries()) for (const b of topology.locales.slice(i + 1)) {
+  const histogram = [0, 0, 0]
+  for (const [i, a] of topology.locales.entries()) for (const b of topology.locales.slice(i)) {
     const path = routes.plan(a.arrival_node, b.arrival_node)!
     const minutes = routeMinutes(path)
     assert.ok(Math.abs(minutes - topology.minutes[a.id][b.id]) < 1e-8)
     assert.equal(topology.minutes[a.id][b.id], topology.minutes[b.id][a.id])
-    assert.equal(topology.slots_5min[a.id][b.id], Math.ceil(minutes / 5))
-    assert.equal(topology.slots_10min[a.id][b.id], Math.ceil(minutes / 10))
-    histogram[Math.ceil(minutes / 10)]++
+    for (const [slots, length] of [[topology.slots_5min, 5], [topology.slots_10min, 10]] as const) {
+      assert.equal(slots[a.id][b.id], slots[b.id][a.id])
+      assert.equal(slots[a.id][b.id], a.id === b.id ? 0 : Math.max(1, Math.round(minutes / length)))
+    }
+    if (a.id !== b.id) histogram[topology.slots_10min[a.id][b.id]]++
   }
-  assert.deepEqual(histogram, [0, 49, 55, 1])
+  assert.deepEqual(histogram, [0, 91, 14])
   for (const event of campusEventRegistry.listAll()) {
     const timing = event.timing
     if (timing.kind === 'bounded') {

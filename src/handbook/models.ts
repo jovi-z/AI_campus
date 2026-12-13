@@ -49,6 +49,9 @@ export function modelSettings(signal: AbortSignal, saved: (config: PublicLlmConf
         const seconds = (ms: number) => (ms / 1000).toFixed(1) + ' 秒'
         item.append(heading, `平均 ${seconds(row.avgMs)} · 最长 ${seconds(row.maxMs)} · 请求 ${row.httpRequests} 次`,
           document.createElement('br'), `超时 ${row.timeouts} · 失败 ${row.failed} · 取消 ${row.cancelled} · 重试 ${row.retries}`)
+        if (row.spokenReplies) item.append(document.createElement('br'), '收到普通口语 ' + row.spokenReplies + ' 次')
+        if (row.issues) item.append(document.createElement('br'),
+          Object.entries(row.issues).map(([reason, n]) => reason + ' ' + n + ' 次').join(' · '))
         return item
       }))
       if (!data.length) rows.textContent = '本次启动后还没有已结束的模型调用。'

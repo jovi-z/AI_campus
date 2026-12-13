@@ -3,6 +3,7 @@ import { TICKS_PER_DAY } from '../src/shared/simContracts'
 import { hobbyNames, interestsOf } from '../src/shared/hobbies'
 import { disclosedHobbies, knownHobbies } from './hobbyChat'
 import type { DialogueMemory } from './memoryStore'
+import { introduction } from './dialogueRecall'
 import type { Relationship } from './relationships'
 import type { ChatLine } from './socialStore'
 import { isCurrentDish } from './worldState'
@@ -274,19 +275,7 @@ export function spokenFact(fact: KnownFact) {
 export function disclosures(lines: ChatLine[], students: Student[]): NonNullable<DialogueMemory['introductions']> {
   return students.flatMap(s => {
     const said = lines.filter(l => l.speakerId === s.id).map(l => l.text)
-    // A question, a quotation or a third-person guess is not an introduction.
-    const statements = said.flatMap(text => text.split(/[，。！,!、；;…]/))
-      .map(clause => clause.trim().replace(/^(?:对了|嗯|那|其实|你好|嗨)/, ''))
-      .filter(clause => !/[?？]|吗$/.test(clause))
-    const declares = (prefixes: string[], value: string, ending: RegExp) =>
-      !!value && statements.some(clause => prefixes.some(prefix => {
-        const start = prefix + value
-        return clause.startsWith(start) && ending.test(clause.slice(start.length))
-      }))
-    const name = declares(['我叫', '我是', '我名字叫', '我的名字是', '我的名字叫', '叫我', '你可以叫我'],
-      s.name, /^(?:就行|就好|就可以|呀|啊|啦|哦|呢)?$/)
-    const major = declares(['我是', '我学', '我读', '我是学', '我是读', '我读的是', '我学的是', '我在读', '我的专业是', '我专业是'],
-      s.major, /^(?:专业|系)?(?:的|学生|的学生)?(?:呀|啊|啦|哦|呢)?$/)
+    const { name, major } = introduction(lines, s)
     const hobbies = disclosedHobbies(s, said)
     return name || major || hobbies.length ? [{ studentId: s.id, ...(name ? { name: s.name } : {}),
       ...(major ? { major: s.major } : {}), ...(hobbies.length ? { hobbies } : {}) }] : []

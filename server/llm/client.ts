@@ -22,6 +22,7 @@ export interface CompletionRequest {
   /** Local accounting only. Never sent to the provider. */
   purpose?: 'plan' | 'social' | 'dream'
   retry?: boolean
+  onJsonFallback?: () => void
 }
 
 type Outcome = 'succeeded' | 'timeouts' | 'failed' | 'cancelled'
@@ -33,6 +34,8 @@ interface CallStats extends Record<Outcome, number> {
   maxMs: number
   httpRequests: number
   retries: number
+  issues?: Record<string, number>
+  spokenReplies?: number
 }
 
 /** Custom transports and planner implementations may ignore cancellation. */
@@ -48,6 +51,7 @@ export async function withAbort<T>(signal: AbortSignal, work: () => Promise<T>):
 }
 
 export interface Completion {
+  spoken?: string
   calls: { id: string; name: string; args: unknown }[]
   json: unknown
   assistant: Extract<ChatMessage, { role: 'assistant' }>
@@ -56,10 +60,21 @@ export interface Completion {
 type ErrorCode = 'unconfigured' | 'missing_key' | 'http' | 'timeout' | 'network' | 'invalid_response'
 
 export class LlmError extends Error {
-  constructor(readonly code: ErrorCode, message: string, readonly status?: number) {
+  constructor(readonly code: ErrorCode, message: string, readonly status?: number, readonly retryAfterMs?: number) {
     super(message)
     this.name = 'LlmError'
   }
+}
+
+const responseIssues = new Set(['回复不是有效的 JSON。', '输出被长度限制截断', '工具调用缺少函数名或 JSON 参数。',
+  '工具参数 JSON 无效', '模型回复为空', '普通回复不是单句短台词', '服务返回的响应体不是 JSON'])
+
+// Never expose provider errors, request bodies or untrusted text to the handbook.
+export function publicIssue(error: LlmError) {
+  if (error.code === 'http') return 'HTTP ' + (Number.isInteger(error.status) ? error.status : 0)
+  if (error.code === 'network') return '网络连接失败'
+  if (error.message === '模型服务返回了无效的响应内容。') return '响应内容未通过安全检查'
+  return responseIssues.has(error.message) ? error.message : '模型回复格式异常'
 }
 
 class Semaphore {
@@ -95,9 +110,11 @@ function object(value: unknown): Record<string, unknown> | undefined {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
 }
 
-function readCompletion(value: unknown): Completion {
+function readCompletion(value: unknown, canSpeak: boolean): Completion {
   const choices = object(value)?.choices
-  const message = Array.isArray(choices) ? object(object(choices[0])?.message) : undefined
+  const choice = Array.isArray(choices) ? object(choices[0]) : undefined
+  if (choice?.finish_reason === 'length') throw new LlmError('invalid_response', '输出被长度限制截断')
+  const message = object(choice?.message)
   const content = typeof message?.content === 'string' ? message.content : null
   const wire: WireToolCall[] = []
   const calls: Completion['calls'] = []
@@ -109,13 +126,33 @@ function readCompletion(value: unknown): Completion {
         throw new LlmError('invalid_response', '工具调用缺少函数名或 JSON 参数。')
       }
       const id = typeof call?.id === 'string' ? call.id : `call_${calls.length + 1}`
-      calls.push({ id, name: fn.name, args: parseJson(fn.arguments) })
+      let args: unknown
+      try { args = parseJson(fn.arguments) }
+      catch { throw new LlmError('invalid_response', '工具参数 JSON 无效') }
+      calls.push({ id, name: fn.name, args })
       wire.push({ id, type: 'function', function: { name: fn.name, arguments: fn.arguments } })
     }
   }
   if (calls.length) return { calls, json: null, assistant: { role: 'assistant', content, tool_calls: wire } }
-  if (!content) throw new LlmError('invalid_response', '模型回复中没有工具调用或 JSON 内容。')
-  return { calls, json: parseJson(content), assistant: { role: 'assistant', content } }
+  if (!content?.trim()) throw new LlmError('invalid_response', '模型回复为空')
+  let json: unknown
+  try { json = parseJson(content) }
+  catch (error) {
+    if (!canSpeak || /^(?:\{|\[)/.test(content.trimStart())) throw error
+    json = content
+  }
+  if (canSpeak && typeof json === 'string') {
+    // With tool_choice=auto a real spoken reply can arrive as plain content.
+    // Only a single utterance can take this path, subject to all speech checks.
+    const spoken = json.trim().replace(/^“(.+)”$/u, '$1')
+    if (!spoken || [...spoken].length > 30 || /[\p{Cc}\p{Cf}{}\[\]<>：:"\\\x60]|https?:|tool_call|reply_chat|end_chat|propose_appointment|share_information/iu.test(spoken)
+        || /^(?:错误|请求失败|服务器异常|服务不可用|系统繁忙|无法连接|网络异常|余额不足|访问被拒绝|抱歉，我无法)/.test(spoken)
+        || !/\p{Script=Han}/u.test(spoken)) {
+      throw new LlmError('invalid_response', '普通回复不是单句短台词')
+    }
+    return { calls, json: null, spoken, assistant: { role: 'assistant', content } }
+  }
+  return { calls, json, assistant: { role: 'assistant', content } }
 }
 
 /** A provider that doesn't implement the tool roles receives the same conversation as text. */
@@ -152,7 +189,7 @@ export class OpenAiCompatibleClient {
 
   /** Completed calls since startup, excluding queue time. Success means a parseable response. */
   getStats() {
-    return Array.from(this.stats.values(), ({ totalMs, ...row }) => ({ ...row, avgMs: Math.round(totalMs / row.calls) }))
+    return Array.from(this.stats.values(), ({ totalMs, ...row }) => ({ ...structuredClone(row), avgMs: Math.round(totalMs / row.calls) }))
   }
 
   complete(studentId: string, request: CompletionRequest, callerSignal = request.signal): Promise<Completion> {
@@ -162,11 +199,11 @@ export class OpenAiCompatibleClient {
       if (!provider) throw new LlmError('unconfigured', '尚未启用该同学的模型服务。')
       if (!provider.apiKey && !keylessLocal(provider.baseUrl)) throw new LlmError('missing_key', '模型服务缺少 API 密钥。')
       const purpose = request.purpose ?? 'other'
-      // Multi-step plans need more generation time. An explicit provider deadline always wins.
-      const timeout = AbortSignal.timeout(provider.timeoutMs ?? (purpose === 'plan' ? 40_000 : 20_000))
+      const timeout = AbortSignal.timeout(provider.timeoutMs ?? (purpose === 'plan' ? 40_000 : purpose === 'social' ? 30_000 : 20_000))
       const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout
       const start = performance.now()
       let outcome: Outcome = 'failed'
+      let problem: string | undefined, spoken = false
       let httpRequests = 0
       let finish: ReturnType<TeamCosts['begin']> | undefined
       let usage: unknown
@@ -180,6 +217,7 @@ export class OpenAiCompatibleClient {
       }
       try {
         const reply = await withAbort(signal, () => this.request(provider, request, signal, onSend, value => { usage = value }))
+        spoken = !!reply.spoken
         outcome = 'succeeded'
         return reply
       } catch (error) {
@@ -187,13 +225,17 @@ export class OpenAiCompatibleClient {
         else if (timeout.aborted) outcome = 'timeouts'
         callerSignal?.throwIfAborted()
         if (timeout.aborted) throw new LlmError('timeout', '模型服务响应超时。')
-        if (error instanceof LlmError) throw error
+        if (error instanceof LlmError) {
+          problem = publicIssue(error)
+          throw error
+        }
+        problem = '网络连接失败'
         throw new LlmError('network', '暂时无法连接模型服务。')
       } finally {
         const elapsed = Math.round(performance.now() - start)
         finish?.(outcome !== 'succeeded', usage)
         const key = studentId + ':' + purpose
-        const row = this.stats.get(key) ?? { studentId, purpose, calls: 0, succeeded: 0, timeouts: 0,
+        const row: CallStats = this.stats.get(key) ?? { studentId, purpose, calls: 0, succeeded: 0, timeouts: 0,
           failed: 0, cancelled: 0, totalMs: 0, maxMs: 0, httpRequests: 0, retries: 0 }
         row.calls++
         row[outcome]++
@@ -201,6 +243,11 @@ export class OpenAiCompatibleClient {
         row.maxMs = Math.max(row.maxMs, elapsed)
         row.httpRequests += httpRequests
         if (request.retry) row.retries++
+        if (purpose === 'social' && outcome === 'failed' && problem) {
+          const issues = row.issues ??= {}
+          issues[problem] = (issues[problem] ?? 0) + 1
+        }
+        if (spoken) row.spokenReplies = (row.spokenReplies ?? 0) + 1
         this.stats.set(key, row)
       }
     })
@@ -221,19 +268,27 @@ export class OpenAiCompatibleClient {
     }
     let response = await send(request.messages, request.tools)
     signal.throwIfAborted()
-    if (!response.ok && request.tools?.length && [400, 422, 501].includes(response.status)) {
+    if (!response.ok && request.tools?.length && [400, 422, 501].includes(response.status) &&
+        !(request.purpose === 'social' && request.retry)) {
       await response.body?.cancel()
       signal.throwIfAborted()
+      request.onJsonFallback?.()
       response = await send(messagesForJson(request))
     }
     if (!response.ok) {
       await response.body?.cancel()
-      throw new LlmError('http', `模型服务返回 HTTP ${response.status}。`, response.status)
+      const header = response.headers.get('retry-after')
+      const wait = !header ? undefined : /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()
+      throw new LlmError('http', `模型服务返回 HTTP ${response.status}。`, response.status, wait)
     }
-    const body = parseJson(await response.text())
+    const raw = await response.text()
+    let body: unknown
+    try { body = parseJson(raw) }
+    catch { throw new LlmError('invalid_response', '服务返回的响应体不是 JSON') }
     // Tokens can be billable even if the assistant's answer cannot be parsed.
     onUsage(object(body)?.usage)
-    const reply = readCompletion(body)
+    const reply = readCompletion(body, request.purpose === 'social' &&
+      !!request.tools?.some(t => t.function.name === 'reply_chat'))
     // Check decoded tool arguments and JSON as well as assistant text: a proxy can echo credentials.
     if (provider.apiKey) {
       const encoded = JSON.stringify(provider.apiKey)

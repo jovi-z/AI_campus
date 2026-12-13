@@ -3,6 +3,7 @@ import { hobbyActions, type HobbyId } from '../src/shared/hobbies'
 import type { OpenAiCompatibleClient } from './llm/client'
 import { buildDreamPrompts } from './llm/prompts'
 import { personalView } from './decisions'
+import { unsupportedAttendance } from './activityEvidence'
 import type { DayRecord, DreamSummary, EnvironmentMemory, MemoryStore } from './memoryStore'
 import type { Relationship, RelationshipStore } from './relationships'
 
@@ -130,7 +131,10 @@ export async function dream_consolidate({ persona, day, memory, relationships, c
   const peers = relationships.getRelationships(persona.id)
   const view = personalView(memory, persona.id)
   const known = view.relationships(peers)
-  let reflection = fallback(active, known)
+  const recollections = { ...active, dialogueMemories: active.dialogueMemories.map(d => ({
+    ...d, summary: view.recall(d),
+  })) }
+  let reflection = fallback(recollections, known)
   if (client) {
     try {
       // A completed step means the attempt ended, not that the desired item
@@ -138,10 +142,13 @@ export async function dream_consolidate({ persona, day, memory, relationships, c
       const todaySchedule = active.todaySchedule
         .filter(s => s.status === 'completed' && ['idle', 'sleep_in_dorm', 'move_to', 'resume_move'].includes(s.eventId))
         .map(s => ({ ...s, args: {}, note: undefined, reason: undefined }))
-      const messages = buildDreamPrompts({ persona, day, memory: { ...active, todaySchedule }, relationships: known })
+      const messages = buildDreamPrompts({ persona, day, memory: { ...recollections, todaySchedule }, relationships: known })
       for (const message of messages) if (message.role === 'user') message.content = view.mask(message.content)
       const reply = await client.complete(persona.id, { purpose: 'dream', messages }, signal)
-      reflection = parseReflection(reply.json, reflection, active)
+      const parsed = parseReflection(reply.json, reflection, active)
+      if (!unsupportedAttendance(memory, persona.id, [parsed.dreamSummary, ...parsed.fuzzyHighlights].join('。'), [], day, 144)) {
+        reflection = parsed
+      }
     } catch {
       // Offline, timed-out and malformed replies all use the same observed experiences.
     }

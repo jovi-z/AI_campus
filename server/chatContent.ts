@@ -1,6 +1,7 @@
 import { hobbyActions, hobbyFromText, interestsOf, type HobbyId } from '../src/shared/hobbies'
 import type { KnownFact, StudentKernelSnapshot as Student } from '../src/shared/simContracts'
 import { cafe, classroom, field, library, plaza } from './environment/calendar'
+import type { EnvironmentMemory } from './memoryStore'
 import { disclosures, reactToFact } from './socialChoices'
 import type { ActiveChatSession } from './socialStore'
 
@@ -8,7 +9,8 @@ const nameQuestion = /怎么称呼|(?:^|你|您|同学|[，。])叫(?:什么|啥
 const majorQuestion = /什么专业|哪个专业|哪个系|学什么(?:的|专业)|读什么专业|什么系/
 const hobbyQuestion = /有什么爱好|平时(?:喜欢|爱|都)(?:做|干|玩)?(?:什么|啥)(?:呀|啊|呢|[?？]|$)|爱好是什么/
 const sign = /立牌|门口.*牌子|新品|新口味|限定饮/
-const questions = /[？?]|吗|哪|什么|怎么|啥|有没有/
+const questions = /[？?]|吗|哪|什么|怎么|啥|有没有|多久|多长时间/
+const asksVisit = /去听了吗|去过了吗|去了吗|参加了吗|去没去|有没有去|有没有参加/
 const clarify = /^(?:嗯|怎么啦|哪张|哪一张|哪儿|说说看|什么|有推荐|写的什么|上面写|叫啥|讲什么|讲了什么|有什么消息)[呀呢啊吗?!？。！]*$/
 const interestQuestions: Record<HobbyId, [string, string]> = {
   drawing: ['你平时画画喜欢从哪儿下笔？', '先大概勾一下轮廓，细节慢慢添。'],
@@ -41,6 +43,7 @@ export function conversationFacts(chat: ActiveChatSession, s: Student, peer: Stu
   const last = chat.lines.at(-1)
   if (!last || last.factId) return []
   const text = last.text.trim()
+  if (asksVisit.test(text)) return []
   // A second distinct fact is useful when the listener explicitly asks for
   // one. A casual acknowledgement should never trigger another announcement.
   if (chat.lines.some(l => l.speakerId === s.id && l.factId) && !questions.test(text)) return []
@@ -61,9 +64,19 @@ export function conversationFacts(chat: ActiveChatSession, s: Student, peer: Stu
     .slice(0, 3).map(row => row.f)
 }
 
-function personalAnswer(s: Student, question: string) {
+function personalAnswer(s: Student, question: string, experiences: readonly EnvironmentMemory[] = []) {
   if (nameQuestion.test(question)) return '我叫' + s.name + '。'
   if (majorQuestion.test(question)) return '我读' + s.major + '。'
+  if (/跑/.test(question) && /多久|多长时间|多少分钟|几分钟/.test(question)) {
+    const run = experiences.filter(e => e.eventId === 'jog_at_sports_field' &&
+      (!e.details.status || e.details.status === 'completed')).at(-1)
+    const minutes = run?.details.minutes
+    return typeof minutes === 'number' && minutes > 0 ? '上回跑了' + minutes + '分钟。' : '看体力吧，累了就停下来走走。'
+  }
+  if (/吃过了吗|吃饭了吗|吃没吃|吃了没|吃饭了没|饿了吗|饿不饿/.test(question)) {
+    return s.hunger >= 55 ? '有点饿了，正想着去吃点东西。' : '现在还不太饿。'
+  }
+  if (asksVisit.test(question)) return '具体情况我也说不准。'
   const hobby = hobbyFromText(question)
   const interests = interestsOf(s.persona)
   if (hobby && question === interestQuestions[hobby][0]) {
@@ -82,9 +95,9 @@ function answerSign(s: Student) {
 
 /** The first response may acknowledge a sign, but disclosing a specific
  * announcement must wait for the checked share_information tool. */
-export function localAnswer(s: Student, opening: string, fallback: string) {
+export function localAnswer(s: Student, opening: string, fallback: string, experiences?: readonly EnvironmentMemory[]) {
   if (sign.test(opening) && questions.test(opening)) return answerSign(s)
-  return personalAnswer(s, opening) ?? fallback
+  return personalAnswer(s, opening, experiences) ?? fallback
 }
 
 type Introduction = { name?: string; major?: string; count: number }
@@ -122,7 +135,8 @@ const followUps: Record<string, [string, string, string, string][]> = {
 }
 
 export function localReplyLine(chat: ActiveChatSession, s: Student, peer: Student, tick: number, exchange: Exchange,
-    goodbye: string, self: Introduction, other: Introduction, knownInterests: readonly string[] = []) {
+    goodbye: string, self: Introduction, other: Introduction, knownInterests: readonly string[] = [],
+    experiences?: readonly EnvironmentMemory[]) {
   const { lines, locale } = chat
   if (chat.attemptedInvitation || chat.appointmentIds.length) return goodbye
   const last = lines.at(-1)!
@@ -145,7 +159,7 @@ export function localReplyLine(chat: ActiveChatSession, s: Student, peer: Studen
   const follow = topics?.find(topic => topic.includes(text))
   if (follow && follow.indexOf(text) < follow.length - 1) return follow[follow.indexOf(text) + 1]
   if (questions.test(text)) {
-    const answer = personalAnswer(s, text)
+    const answer = personalAnswer(s, text, experiences)
     if (answer) return answer
     if (sign.test(text)) return room ? answerSign(s) : '我还没仔细看。'
   }
@@ -164,7 +178,8 @@ export function localReplyLine(chat: ActiveChatSession, s: Student, peer: Studen
       return topics[seed % topics.length][0]
     }
     if (scripted) return exchange[first ? 3 : 4]
-    return questions.test(text) ? '这个我也不太清楚。' : first ? '嗯，谢谢。' : '好。'
+    if (questions.test(text)) return room && !text.includes('你怎么看') ? '我还不太确定。你怎么看？' : '这事我还得再想想。'
+    return first ? '嗯，谢谢。' : '好。'
   }
   if (interrupted || shortRequest || locale === library || /先走|再见|回头见|不打扰|有事|不用了|不客气|^好[。！]?$/.test(text)) return goodbye
   if (first && room) {

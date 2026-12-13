@@ -3,6 +3,7 @@ import type { PersonalMemoryView, RecordedChatCue } from '../shared/recordingCon
 import { ReplayCampusBridge } from '../replayCampusBridge'
 import type { KnownFact, StudentKernelSnapshot, WorldMeta } from '../shared/simContracts'
 import type { StudentPersona } from '../shared/students'
+import { factSource } from '../shared/factSource'
 import { TIMETABLE_VERSION } from '../shared/timetable'
 import type { WebSocketCampusBridge } from '../wsCampusBridge'
 import { element, errorText, feedback, providerOptions, tickTime } from './controls'
@@ -54,7 +55,6 @@ function records(lines: { label: string; text: string; transcript?: { id: string
 }
 
 function knownFacts(facts: KnownFact[], day: number, locales: Map<string, string>, names: Map<string, string>, open: boolean) {
-  const status = { direct: '亲历', heard: '听说', verified: '已核实' }
   const kind = { bulletin: '公告', dish: '菜品', book: '图书', course: '课程', activity: '活动' }
   const section = document.createElement('details')
   section.id = 'known-facts'
@@ -72,7 +72,7 @@ function knownFacts(facts: KnownFact[], day: number, locales: Map<string, string
     const timing = f.activity && !/\d{1,2}:\d{2}/.test(title) ? activityTime(f.activity) : ''
     const attribution = f.kind === 'activity' ? [place, source, f.hops ? `转述 ${f.hops} 次` : ''].filter(Boolean).join(' · ')
       : '来源 · ' + origin.join(' · ')
-    return { label: `${status[f.status]} · ${type} · 第 ${f.day} 天 ${tickTime(f.tick)}`,
+    return { label: `${factSource(f)} · ${type} · 第 ${f.day} 天 ${tickTime(f.tick)}`,
       text: [title, timing, attribution].filter(Boolean).join('\n') }
   }), '还没有亲自了解或听说的消息。'))
   return section

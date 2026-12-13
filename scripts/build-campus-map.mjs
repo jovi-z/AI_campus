@@ -1,6 +1,7 @@
 // Run from any directory with Node. The upstream checkout supplies authoring tools and
 // furniture templates only. Both generated documents are static browser assets.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { walkingSlots } from '../src/campusRoutes.ts'
 import {
   arc, band, blob, circle, contains, ellipse, minus, own, poly, rect, room,
   roomOf, smooth, still, townMap, union,
@@ -353,7 +354,7 @@ function campusGraph(map) {
   }
 
   // All source weights have four decimal places. Computing in integer units
-  // preserves exact shortest distances and prevents ceiling(5.0000000001 / 5).
+  // preserves exact shortest distances, including half-slot boundaries.
   // Floyd–Warshall is small and deterministic for this campus-sized graph.
   const index = new Map(nodes.map((n, i) => [n.id, i]))
   const dist = nodes.map((_, i) => nodes.map((__, j) => i === j ? 0 : Infinity))
@@ -381,8 +382,8 @@ function campusGraph(map) {
   return { schema_version: 1, map_id: map.id, map_hash: map.content_hash, locales, nodes,
     edges: edges.map(e => ({ ...e, minutes: Math.round(e.minutes * 10000) / unitsPerMinute })),
     minutes: matrix(cost => cost / unitsPerMinute),
-    slots_5min: matrix(cost => Math.ceil(cost / (5 * unitsPerMinute))),
-    slots_10min: matrix(cost => Math.ceil(cost / (10 * unitsPerMinute))) }
+    slots_5min: matrix(cost => walkingSlots(cost / unitsPerMinute, 5)),
+    slots_10min: matrix(cost => walkingSlots(cost / unitsPerMinute, 10)) }
 }
 
 const map = town.build()
