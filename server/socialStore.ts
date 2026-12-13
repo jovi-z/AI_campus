@@ -23,7 +23,19 @@ export interface ChatLine {
   tick: number
 }
 
+export interface ChatInvitation {
+  activityEventId: string
+  locale: string
+  title: string
+  day: number
+  startTick: number
+  durationSlots: number
+  pitch: string
+}
+
 export interface ActiveChatSession extends ActiveChatSummary {
+  /** A proposal on the fourth line cannot be answered until the next tick. */
+  pendingInvitation?: { hostId: string; offer: ChatInvitation; source: 'model' | 'rule' }
   leadFactId?: string
   endSource?: 'rule' | 'model' | 'fallback'
   scores?: Record<string, number>

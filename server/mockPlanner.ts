@@ -16,12 +16,12 @@ const canteen = 'indoor_dining_hall'
 const classroom = 'indoor_teaching_building'
 
 const routines = [
-  { topic: '建筑速写', book: '园林与建筑', drink: '桂花拿铁', afterLunch: library, afternoon: cafe },
-  { topic: '算法练习', book: '计算的故事', drink: '冰美式', afterLunch: library, afternoon: field },
-  { topic: '植物标本笔记', book: '校园植物志', drink: '茉莉花茶', afterLunch: cafe, afternoon: library },
-  { topic: '街区步行调查', book: '城市意象', drink: '手冲咖啡', afterLunch: field, afternoon: cafe },
-  { topic: '现代诗选读', book: '四季诗选', drink: '燕麦拿铁', afterLunch: library, afternoon: cafe },
-  { topic: '水质监测作业', book: '湖泊生态', drink: '柠檬冰茶', afterLunch: field, afternoon: library },
+  { topic: '建筑速写', reading: '园林与建筑', drink: '桂花拿铁', afterLunch: library, afternoon: cafe },
+  { topic: '算法练习', reading: '推理故事', drink: '冰美式', afterLunch: library, afternoon: field },
+  { topic: '植物标本笔记', reading: '自然观察', drink: '茉莉花茶', afterLunch: cafe, afternoon: library },
+  { topic: '街区步行调查', reading: '城市生活', drink: '手冲咖啡', afterLunch: field, afternoon: cafe },
+  { topic: '现代诗选读', reading: '现代诗', drink: '燕麦拿铁', afterLunch: library, afternoon: cafe },
+  { topic: '水质监测作业', reading: '湖泊生态', drink: '柠檬冰茶', afterLunch: field, afternoon: library },
 ]
 
 interface Visit {
@@ -105,7 +105,7 @@ function timetable(ctx: PlannerContext): ScheduleStep[] {
   const activity = (limit: number, locale: string, note: string) => {
     const until = before(limit, locale)
     if (locale === library) {
-      const args = (ctx.day + ordinal) % 2 ? { topic: routine.topic } : { book_title: routine.book }
+      const args = (ctx.day + ordinal) % 2 ? { mode: 'study', topic: routine.topic } : { mode: 'read', topic: routine.reading }
       visit(cursor, until, { locale, eventId: 'study_in_library', args, note, after: '把刚刚读到的要点记下来。' })
     } else if (locale === cafe) {
       visit(cursor, until, { locale, eventId: 'drink_at_cafe', args: { drink: routine.drink },
@@ -364,8 +364,20 @@ export function planFallbackSegment(ctx: PlannerContext, schedule: readonly Sche
       if (cursor.tick >= 126 && travel[locale] > 0) continue
       const available = leaveBy(locale) - cursor.tick - travel[locale]
       if (travel[locale] && available < travel[locale] + Math.min(3, duration)) continue
-      visit(cursor, leaveBy(locale), { locale, eventId, duration,
-        note: '课余安排', after: '收拾一下，想想接下来去哪。', restSlots: later ? undefined : 2 })
+      // Decide how to use an existing library break without changing the
+      // destination or learning a title before the student reaches the shelf.
+      let args: ScheduleStep['args'] | undefined
+      if (locale === library) {
+        const routine = routines[ordinal - 1]
+        const alreadyRead = experiences?.some(e => e.day === ctx.day && e.eventId === eventId && e.details.book)
+        const freeReading = available >= 3 && !alreadyRead &&
+          ((ctx.day + ordinal) % 2 === 0 || ctx.hobbies?.some(h => /阅读|读书|诗|文学/.test(h)))
+        args = freeReading ? { mode: 'read', topic: routine?.reading ?? '课外阅读' }
+          : { mode: 'study', topic: routine?.topic ?? '课堂笔记' }
+      }
+      visit(cursor, leaveBy(locale), { locale, eventId, duration, args,
+        note: args?.mode === 'read' ? '课余选书阅读' : locale === library ? '整理课堂笔记' : '课余安排',
+        after: '收拾一下，想想接下来去哪。', restSlots: later ? undefined : 2 })
       if (cursor.steps.length) break
     }
   }

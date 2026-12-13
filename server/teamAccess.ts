@@ -38,8 +38,11 @@ export function teamSocket(site: TeamSite, path: string | undefined, origin: str
 export function teamRoute(method: string, path: string) {
   if (method === 'GET') return [
     '/api/session', '/health', '/api/world/state', '/api/students', '/api/relationships', '/api/social', '/api/recordings',
-    '/api/llm/config', '/api/llm/stats',
+    '/api/llm/config', '/api/llm/stats', '/api/team', '/api/team/log',
   ].includes(path) || /^\/api\/(?:students\/[^/]+\/memory|recordings\/[^/]+)$/.test(path)
+  if (method === 'POST' && (path === '/api/team/saves' || /^\/api\/team\/saves\/[a-f0-9-]{36}\/restore$/.test(path))) return true
+  if (method === 'DELETE' && /^\/api\/team\/saves\/[a-f0-9-]{36}$/.test(path)) return true
+  if (method === 'PUT' && path === '/api/team/budget') return true
   if (method === 'PATCH' && /^\/api\/students\/[^/]+\/persona$/.test(path)) return true
   if (method === 'POST' && ['/api/social/encounter', '/api/recordings/export'].includes(path)) return true
   if (method === 'PUT') return path === '/api/world/auto-pause' || path === '/api/llm/config'

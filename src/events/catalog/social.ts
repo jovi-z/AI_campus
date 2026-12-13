@@ -26,7 +26,7 @@ export const socialEvents = [
     id: 'initiate_chat',
     name: '向在场同学搭话',
     category: 'social',
-    description: '偶遇或同处一室时，主动向对方开口寒暄或聊天，对话将在合法时间片上限内完成。',
+    description: '向附近同学搭话。双方合计每四句占一帧，开场和回应计入，结束时不足四句按一帧算。',
     scope: {
       kind: 'locales',
       locales: [
@@ -46,7 +46,7 @@ export const socialEvents = [
     parameters: {
       target_id: { type: 'string', required: true, description: '要搭话的对象 ID' },
       opening_line: { type: 'string', required: true, description: '第一句开场白' },
-      max_slots: { type: 'integer', required: true, minimum: 1, maximum: 4, description: '最多交谈几帧，每帧两轮，图书馆最多两帧' },
+      max_slots: { type: 'integer', required: true, minimum: 1, maximum: 4, description: '最多交谈几帧，每帧两轮共四句，初次交谈和图书馆最多两帧' },
     },
     effects: {
       relationDeltaRange: [-5, 8],

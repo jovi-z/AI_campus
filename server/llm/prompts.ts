@@ -287,7 +287,8 @@ export function buildPlanningPrompt(input: PlanningInput, moment: DecisionMoment
     ].join('\n'))] : []),
     section('我和同学', formatRelationships(input.relationships)),
     section('获取消息的途径', [
-      '在广场或教学楼用 read_bulletin_board 核实公告。到图书馆才知道馆藏，未知书名省略 book_title，自习内容填 topic。',
+      '在广场或教学楼用 read_bulletin_board 核实公告。',
+      'study_in_library 想选书阅读用 mode="read"，可填 topic 表示方向。只在见过或听说过书名时填 book_title，否则到馆再选。自习用 mode="study"，复习时在 topic 里写出课程名和具体内容。',
       '食堂现场看菜单。只有已知当餐具体菜名才填 meal_note。“吃快点”“想吃热的”写在 note，用餐参数填 {}。',
     ].join('\n')),
     section('可安排行动', eventMenu(canJoin)),
@@ -357,6 +358,7 @@ export function jsonToolInstructions(tools: OpenAIFunctionTool[]) {
 
 export interface SocialPromptInput {
   immediateState?: string
+  departure?: string
   justAte?: boolean
   selfId: string
   peerName: string
@@ -383,11 +385,12 @@ function encounterContext(input: SocialPromptInput) {
   return section('碰面情境', [
     `- 时间与地点：第 ${day} 天 ${clock(tick)}（第 ${tick} 帧）｜${placeName}`,
     `- 你正在${input.activity}，${input.readiness}。${quietHint}`,
+    ...(input.departure ? ['- 刚才的经历仅属于你。' + input.departure] : []),
     ...(input.immediateState ? ['- 你自己的状态（不要念数值或猜测对方的经历）：' + input.immediateState] : []),
     `- 眼前同学：${peerName}${input.peerMajor ? '，' + input.peerMajor + '专业' : ''}（好感 ${affinity}）`,
     ...(input.peerHobbies?.length ? ['- 对方亲口提过喜欢' + input.peerHobbies.join('、') + '。'] : []),
-    input.count === 0 ? '- 只是见过面，没说过话。从附近具体的事开口，问完就可以走。不要问近况、提往事或发出邀约。'
-      : `- ${input.count < 3 ? '刚认识' : '比较熟悉'}，以前聊过 ${input.count} 次。可以谈谈自己的爱好或问对方平时喜欢什么，别猜对方的爱好、设备或经历。`,
+    input.count === 0 ? '- 这是第一次交谈。从眼前的事聊起，聊得来时可顺着细节多问一句或介绍自己。别提共同往事或发出邀约。'
+      : `- ${input.count < 3 ? '刚认识' : '比较熟悉'}，以前聊过 ${input.count} 次。可以接着上次确实聊到的事问进展，别猜对方的爱好、设备或经历。`,
     ...input.memories.map(text => '- 个人记忆（不要转述私事）：' + text),
   ].join('\n'))
 }
@@ -395,6 +398,7 @@ function encounterContext(input: SocialPromptInput) {
 const speechRule = [
   '【开口规矩】',
   '- 只调用一个工具。需要台词时说一句，1～30 字。可以只说“嗯”或“谢谢”。',
+  '- 先接住对方的问题。好奇时一次只问一个具体问题，也可先讲自己的经历。别盘问、重复提问或替对方回答。',
   '- 转告校园消息、发出或接受邀约只能用对应工具。普通台词里不要编造或口头敲定约定。',
   '- 若当前模型不支持原生 tool_calls，请直接回复单个 JSON：{"name":"工具名","arguments":{...}}。',
 ].join('\n')
@@ -402,7 +406,11 @@ const speechRule = [
 export function buildEncounterDecisionPrompt(input: SocialPromptInput, maxRounds: number) {
   return [
     encounterContext(input),
-    section('此刻选择', `有具体想说的事就开口，最多 ${maxRounds} 轮。只是路过、怕打扰或正忙时可以点头走过。`),
+    section('此刻选择', [
+      '有具体想说的事就开口。只是路过、怕打扰或正忙时可以点头走过。',
+      `你说一句、对方答一句算一轮，开场和回应就是第 1 轮。本次最多 ${maxRounds} 轮。`,
+      maxRounds > 1 ? '问路等简短问答选 1～2 轮。对话题真有兴趣可以留几轮互相了解，随时能提前结束。' : '这次只够说一句和听一句回答。',
+    ].join('\n')),
     speechRule,
   ].join('\n\n')
 }
@@ -411,7 +419,7 @@ export function buildChatAcceptPrompt(input: SocialPromptInput, openingLine: str
   return [
     encounterContext(input),
     section('对方先开口了', `${input.peerName}：“${openingLine}”`),
-    section('此刻选择', '愿意聊就先回答对方的问题，不知道可以直说。有事或不想聊就简短婉拒。'),
+    section('此刻选择', '愿意聊就先回答对方的问题，不知道可以直说。想继续时可带出一个相关细节。有事或不想聊就简短婉拒。'),
     speechRule,
   ].join('\n\n')
 }
@@ -444,17 +452,21 @@ export function buildChatTurnPrompt(input: TurnInput) {
     .filter(([id]) => !id.startsWith('home_') || id === input.hobbyDorm)
     .map(([id, tick]) => `${id} 最早 ${clock(tick)}（第 ${tick} 帧）`)
     .join('；')
-  // In a first encounter this is also the first chance to use a fact tool.
-  const pacing = input.round >= input.maxRounds
-    ? '最后一轮。可以直接答完或补一句相关信息，别再抛新问题。不必专门道别，想主动结束也可用 end_chat。'
-    : `第 ${input.round}/${input.maxRounds} 轮。顺着话题接话，聊完随时可以结束。`
+  const last = input.lines.at(-1)
+  const pacing = [
+    input.round >= input.maxRounds
+      ? '最后一轮。可以直接答完或补一句相关信息，别再抛新问题。不必专门道别，想主动结束也可用 end_chat。'
+      : `第 ${input.round}/${input.maxRounds} 轮。可以问问对方刚提到的细节，聊完随时可以结束。`,
+    ...(last?.factId ? ['对方刚分享一条消息，先回应这件事。知道就说自己的感受，没听过就说新发现。'] : []),
+    ...(/[?？]|哪|怎么|什么/.test(last?.text ?? '') ? ['上一句有个问题。先答那件事，没把握就说不清楚，别岔开话题。'] : []),
+  ].join('\n')
   const source = { direct: '亲历', verified: '已核实', heard: '听说' }
   return [
     encounterContext(input),
     section('对话节奏', pacing),
     section('刚才聊到这儿', input.lines.map(line => `- ${line.speakerId === input.selfId ? '我' : '对方'}：${line.text}`).join('\n')),
     ...(input.facts.length ? [section('可顺口分享的消息', [
-      '若能回答对方或正好聊到，用 share_information 选一个 infoId。无关就不提。',
+      '只有能回答刚才的问题或紧扣正在聊的细节时，才用 share_information 选一个 infoId。别突然念公告。',
       ...input.facts.map(f => `${f.id} · ${source[f.status]} · ${f.title}`),
     ].join('\n'))] : []),
     ...(input.appointments.length ? [section('你已有的约定', input.appointments
@@ -483,13 +495,16 @@ export function buildAppointmentResponsePrompt(input: SocialPromptInput, title: 
 }
 
 const speech = { type: 'string', description: '一句自然简短的校园口语', minLength: 1, maxLength: 30 }
-export const ENCOUNTER_TOOLS = [
-  tool('start_chat', '主动和眼前的同学打招呼开始聊天。', {
-    openingLine: speech,
-    maxRounds: { type: 'integer', minimum: 1, maximum: 8, description: '预计最多聊几轮，初次交谈只能填 1' },
-  }),
-  tool('pass_by', '暂时不搭话，点头走过继续自己的事。', { reason: speech }),
-]
+export function encounterTools(maxRounds: number) {
+  return [
+    tool('start_chat', '主动和眼前的同学打招呼开始聊天。', {
+      openingLine: speech,
+      maxRounds: { type: 'integer', minimum: 1, maximum: maxRounds, description: '包括开场在内的总轮数，双方各说一句算一轮。可提前结束。' },
+    }),
+    tool('pass_by', '暂时不搭话，点头走过继续自己的事。', { reason: speech }),
+  ]
+}
+export const ENCOUNTER_TOOLS = encounterTools(8)
 export const CHAT_ACCEPT_TOOLS = [
   tool('accept_chat', '接过对方的话茬，留步聊一会儿。', { reply: speech }),
   tool('decline_chat', '礼貌简短地婉拒，继续忙原来的事。', { reply: speech }),

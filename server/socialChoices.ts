@@ -12,38 +12,61 @@ import { cafe, currentActivity, field, library, venues } from './environment/cal
 export const socialRules = {
   base: 50, tendency: 20, relation: 20, fatigue: 25, urgency: 35, needs: 30, topic: 20,
   nod: 30, talk: 50, brief: 54, short: 61, invite: 60, commit: 68, deep: 75,
-  chance: { road: 0.36, library: 0.16, ordinary: 0.48 },
+  chance: { road: 0.36, library: 0.16, ordinary: 0.48, departure: 0.56, familiar: 0.21, cap: 0.86,
+    repeatFactors: [1, 1, 0.5, 0.25] },
+  proximity: { walking: 160, room: 340, familiarPriority: 0.28, distancePenalty: 0.35 },
+  // Completed conversations, never a sighting, nod or refused greeting. Receptivity
+  // benefits more than initiative. Saturate to leave room for fatigue or a deadline.
+  recognition: { initiate: [0, 9, 12, 14], accept: [0, 14, 17, 20], maxBonus: 3, initialFamiliarity: 8 },
+  exitBonus: { class: 6, meal: 5, activity: 7 },
   venue: { indoor_library: -15, outdoor_road_01: -5, indoor_flower_cafe: 10,
     indoor_dining_hall: 8, outdoor_plaza_01: 8, outdoor_sports_field: 5, outdoor_mirror_lake: 7 } as Record<string, number>,
 }
 
+export type Departure = keyof typeof socialRules.exitBonus
+
+/** A previous conversation makes a familiar face easier to approach. A poor
+ * relationship should not become an advantage just by meeting more often. */
+export function recognition(count: number, relationship: Relationship, initiation: boolean) {
+  if (!count) return 0
+  const rules = socialRules.recognition
+  const levels = initiation ? rules.initiate : rules.accept
+  const prior = levels[Math.min(count, levels.length - 1)]
+  const familiarity = Math.min(1, Math.max(0, relationship.familiarity - rules.initialFamiliarity) / 24)
+  const rapport = Math.max(0, Math.min(1, 1 + relationship.affinity / 25))
+  return Math.round((prior + familiarity * rules.maxBonus) * rapport)
+}
+
 export function willingness(person: Student, initiation: boolean, day: number, tick: number, locale: string,
-    relationship: Relationship, dialogues: readonly DialogueMemory[], slack: number) {
+    relationship: Relationship, dialogues: readonly DialogueMemory[], slack: number, departure?: Departure) {
   const tendency = initiation ? person.persona?.initiative : person.persona?.receptivity
   const limits = socialRules
   const factors: NonNullable<DecisionEntry['factors']> = []
   const add = (label: string, value: number) => { if (Math.round(value)) factors.push({ label, value: Math.round(value) }) }
   add('基础意愿', limits.base)
   add(initiation ? '主动倾向' : '接受倾向', ((tendency ?? 50) - 50) / 50 * limits.tendency)
-  const relationshipScore = (relationship.familiarity - 8) * 0.3 + relationship.affinity * 0.32
-  add('熟悉与好感', Math.max(-limits.relation, Math.min(limits.relation, relationshipScore)))
   add(locale === 'indoor_library' ? '图书馆宜安静' : '场合', limits.venue[locale] ?? 3)
+  if (departure) add(({ class: '刚下课', meal: '刚吃完饭', activity: '刚结束活动' })[departure], limits.exitBonus[departure])
   const tired = Math.max(0, 45 - person.energy), hungry = Math.max(0, person.hunger - 60)
   add(tired >= hungry ? '想先歇一会儿' : '肚子饿了', -Math.min(limits.needs, (tired + hungry) * 0.8))
   if (slack < 4) add('赶课或赶赴约定', -Math.min(limits.urgency, (4 - slack) * 9))
-  let fatigue = 0, shared = false
+  let fatigue = 0, count = 0
   for (const record of dialogues) {
     const age = (day - record.day) * TICKS_PER_DAY + tick - record.tick
     const slots = record.slots ?? 1
     if (age >= 0 && age - slots < 12) fatigue += 6 + 3 * Math.min(slots, 12 - age + slots)
-    if (record.peerIds.includes(relationship.targetId)) shared = true
+    if (age >= slots && record.peerIds.includes(relationship.targetId)) count++
   }
+  const relationshipScore = (relationship.familiarity - limits.recognition.initialFamiliarity) * 0.3 + relationship.affinity * 0.32
+  add('熟悉与好感', Math.max(-limits.relation, Math.min(limits.relation, relationshipScore)))
+  const history = '已交谈 ' + count + ' 次'
+  add(history, recognition(count, relationship, initiation))
   add('近两小时的交谈', -Math.min(limits.fatigue, fatigue))
   const goal = person.goals?.find(g => g.status === 'active' && g.locale === locale)
   if (goal) add('正在专心完成目标', -10)
   const related = person.knownFacts?.some(f => f.locale === locale && (f.kind !== 'dish' || isCurrentDish(f.id, day, tick))
     && (f.kind !== 'activity' || currentActivity(f.id, day, tick)))
-  add('共同经历与现场话题', Math.min(limits.topic, (shared ? 10 : 0) + (related ? 6 : 0)))
+  add('现场话题', Math.min(limits.topic, related ? 6 : 0))
   const disclosed = knownHobbies(dialogues, relationship.targetId)
   if (interestsOf(person.persona).some(h => disclosed.includes(hobbyNames[h]))) add('聊过共同爱好', 4)
   const score = Math.min(100, Math.max(0, factors.reduce((sum, f) => sum + f.value, 0)))
@@ -54,7 +77,9 @@ export function willingness(person: Student, initiation: boolean, day: number, t
     接受倾向: strongest?.value > 0 ? '愿意停下来听听' : '此刻更想独处',
     熟悉与好感: strongest?.value > 0 ? '跟对方比较熟' : '和对方不太合得来',
     近两小时的交谈: '这两小时聊得不少，想安静一会儿',
-    共同经历与现场话题: shared ? '有过交谈，可以接着上回的话题聊' : '想聊聊在这里的见闻',
+    [history]: '之前聊过，可以接着上回的话题聊',
+    现场话题: '想聊聊在这里的见闻',
+    刚下课: '下课了，正好聊几句', 刚吃完饭: '刚吃完饭，有空打个招呼', 刚结束活动: '活动刚结束，想说说感受',
     场合: strongest?.value > 0 ? '这里方便聊几句' : '还在路上，想先赶到目的地',
   }
   return { score, factors, reason: explanation[reason] ?? reason ?? '此刻有空' }
@@ -249,8 +274,19 @@ export function spokenFact(fact: KnownFact) {
 export function disclosures(lines: ChatLine[], students: Student[]): NonNullable<DialogueMemory['introductions']> {
   return students.flatMap(s => {
     const said = lines.filter(l => l.speakerId === s.id).map(l => l.text)
-    const name = said.some(text => ['我叫', '我是', '我名字叫', '我的名字是'].some(prefix => text.includes(prefix + s.name)))
-    const major = said.some(text => ['我是', '我学', '我读', '我的专业是'].some(prefix => text.includes(prefix + s.major)))
+    // A question, a quotation or a third-person guess is not an introduction.
+    const statements = said.flatMap(text => text.split(/[，。！,!、；;…]/))
+      .map(clause => clause.trim().replace(/^(?:对了|嗯|那|其实|你好|嗨)/, ''))
+      .filter(clause => !/[?？]|吗$/.test(clause))
+    const declares = (prefixes: string[], value: string, ending: RegExp) =>
+      !!value && statements.some(clause => prefixes.some(prefix => {
+        const start = prefix + value
+        return clause.startsWith(start) && ending.test(clause.slice(start.length))
+      }))
+    const name = declares(['我叫', '我是', '我名字叫', '我的名字是', '我的名字叫', '叫我', '你可以叫我'],
+      s.name, /^(?:就行|就好|就可以|呀|啊|啦|哦|呢)?$/)
+    const major = declares(['我是', '我学', '我读', '我是学', '我是读', '我读的是', '我学的是', '我在读', '我的专业是', '我专业是'],
+      s.major, /^(?:专业|系)?(?:的|学生|的学生)?(?:呀|啊|啦|哦|呢)?$/)
     const hobbies = disclosedHobbies(s, said)
     return name || major || hobbies.length ? [{ studentId: s.id, ...(name ? { name: s.name } : {}),
       ...(major ? { major: s.major } : {}), ...(hobbies.length ? { hobbies } : {}) }] : []

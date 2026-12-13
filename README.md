@@ -30,7 +30,7 @@ For maintenance, start with `CAMPUS_START_PAUSED=1 pnpm run server` and press pl
 
 Students use completed actions to recall meals, reading and classes. A shared meal counts toward both students' needs. Students can confirm appointments up to seven days ahead. These appear in the handbook immediately and enter each daily schedule on the agreed day.
 
-New campuses begin playback when the first viewer connects. Paused saves stay paused. In **校园手册**, select a student and use **偶遇** to try one encounter. The student may walk past, nod, or start a short conversation. A first chat lasts at most one tick and cannot create an appointment. Set initiative and receptivity separately under **关系与人设**. Inspect the schedule under **日程**, and see direct experiences, hearsay and verified facts under **记忆与梦境**. The **目标与决策** tab shows daily goals and expandable decisions, including scores, memories and fallback results. Seeking a recording also restores this view.
+New campuses begin playback when the first viewer connects. Paused saves stay paused. In **校园手册**, select a student and use **偶遇** to try one encounter. The student may walk past, nod, or start a short conversation. Each ten-minute tick covers up to four spoken lines from both students combined. The first chat can last up to two ticks and cannot create an appointment. Familiar classmates are more likely to stop for a conversation. Set initiative and receptivity separately under **关系与人设**. Inspect the schedule under **日程**, and see direct experiences, hearsay and verified facts under **记忆与梦境**. The **目标与决策** tab shows daily goals and expandable decisions, including scores, memories and fallback results. Seeking a recording also restores this view.
 
 The server automatically keeps a temporary recording of the current run across restarts. Existing worlds start recording at upgrade time. **导出录像** saves a copy through the latest complete frame and downloads JSON while the simulation continues. **录像** offers a preview that pauses playback. Resetting the world deletes the temporary recording, including any frames added since the last export, and clears the pause target. Saved and imported copies remain available.
 
@@ -54,7 +54,7 @@ Run `pnpm test:kernel` for the Stage 1 and Stage 2 suites, including provider ro
 
 ## Team deployment
 
-Off-loopback browsers require the authenticated HTTPS site, a same-origin session and WSS at `/ws`. Serve only the built viewer from `dist/`. See the [deployment notes](./deploy/README.md) for the Nginx ingress, private kernel socket and systemd units. Team members share simulation controls, model settings and recordings. Replay and camera controls stay local to each tab. Stored API keys are write-only in the web interface.
+Off-loopback browsers require the authenticated HTTPS site, a same-origin session and WSS at `/ws`. Serve only the built viewer from `dist/`. See the [deployment notes](./deploy/README.md) for the Nginx ingress, private kernel socket and systemd units. Team members share simulation controls, model settings and recordings. Replay and camera controls stay local to each tab. Stored API keys are write-only in the web interface. Use the online count to open the team panel for presence, the last 2,000 operations, monthly model usage and shared world saves. Configure per-model rates and budgets to enable cost estimates and alerts. Budget alerts do not stop the simulation. Restoring a world preserves the team ledger, audit history and model settings.
 
 ## Explore
 

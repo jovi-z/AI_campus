@@ -45,6 +45,10 @@
     <header class="campus-title float">
       <span class="map-mark"><svg class="icon"><use href="#i-campus"/></svg></span>
       <div><h1>镜湖校园</h1><span lang="en">Jinghu Campus</span></div>
+      <button id="open-team" type="button" aria-haspopup="dialog" aria-controls="team-dialog" hidden>
+        <svg class="icon"><use href="#i-group"/></svg>
+        <span><strong id="team-count">小组协作</strong><small id="team-badge" role="status">正在同步</small></span>
+      </button>
     </header>
     <aside id="guide" class="guide float" aria-labelledby="guide-title">
       <div class="guide-bar">
@@ -87,7 +91,7 @@
             </div>
           </div>
           <div id="team-session" role="status" hidden>
-            <strong id="team-account"></strong><span id="team-mode"></span>
+            <strong id="team-account"></strong><button id="team-mode" type="button" aria-haspopup="dialog" aria-controls="team-dialog"></button>
           </div>
           <div id="time-adjust">
             <input id="time" type="range" min="0" max="1440" step="1" value="570" aria-label="校园时间" aria-valuetext="09:30" />
@@ -209,6 +213,83 @@
         </div>
       </div>
     </aside>
+    <dialog id="team-dialog" class="archive-dialog" aria-labelledby="team-title">
+      <header>
+        <div><h2 id="team-title">小组协作</h2><p id="team-clock"></p></div>
+        <button type="button" id="close-team">关闭</button>
+      </header>
+      <div id="team-tabs" role="group" aria-label="协作功能">
+        <button type="button" aria-controls="team-members">在线成员</button>
+        <button type="button" aria-controls="team-log">操作日志</button>
+        <button type="button" aria-controls="team-costs">费用预算</button>
+        <button type="button" aria-controls="team-saves">世界存档</button>
+      </div>
+      <p id="team-sync" role="status"></p>
+      <p id="team-result" role="status"></p>
+      <div id="team-scroll">
+        <p id="team-alerts" role="alert"></p>
+        <section id="team-members" aria-label="在线成员">
+          <h3 id="team-presence"></h3>
+          <p>同一账号的多个页面合并显示。最近操作来自全组日志。</p>
+          <ul id="team-people"></ul>
+        </section>
+        <section id="team-log" aria-label="全组操作日志" hidden>
+          <h3>全组操作日志</h3>
+          <p>最新操作在前。现实时间按北京时间显示，校园时间以操作时的世界为准。</p>
+          <ol id="team-entries"></ol>
+          <button type="button" id="team-more" hidden>查看更早的操作</button>
+        </section>
+        <section id="team-costs" aria-label="模型用量与预算" hidden>
+          <h3 id="team-month"></h3>
+          <div id="team-totals" class="team-grid"></div>
+          <p id="team-tokens"></p>
+          <p id="team-unknown"></p>
+          <p>含失败请求和重试。估算仅供参考，实际费用以服务商账单为准。</p>
+          <form id="team-budget">
+            <h3>全组月预算</h3>
+            <p>达到提醒比例时在校园左上角提示，超预算后仍可继续调用。金额或次数留空可关闭对应提醒。</p>
+            <fieldset id="team-settings">
+              <div class="team-grid">
+                <label>金额（元）<input name="budgetCny" type="number" min="0.000001" max="1000000000" step="0.000001" inputmode="decimal" placeholder="未设置"></label>
+                <label>调用次数<input name="callBudget" type="number" min="1" max="1000000000" step="1" inputmode="numeric" placeholder="未设置"></label>
+                <label>提醒比例（%）<input name="warnPercent" type="number" min="1" max="100" step="1" inputmode="numeric" required></label>
+              </div>
+              <h3>各模型用量与单价</h3>
+              <p>每百万 Token 的人民币单价，仅对之后的请求生效。免费请填 0，未知请同时留空。</p>
+              <ul id="team-prices"></ul>
+              <p id="team-conflict" role="status" hidden>其他成员已更新预算或模型。请先载入最新设置再编辑。</p>
+              <footer>
+                <button type="button" id="team-reload">载入最新设置</button>
+                <button type="submit" class="team-primary" id="team-apply">保存预算与单价</button>
+              </footer>
+            </fieldset>
+          </form>
+        </section>
+        <section id="team-saves" aria-label="世界存档" hidden>
+          <h3>保存当前世界</h3>
+          <p>存档供全组恢复实验进度。重置或恢复前会自动保存当前世界，最近 10 份自动存档会保留。</p>
+          <form id="team-create">
+            <input required maxlength="48" id="team-name" aria-label="存档名称" placeholder="为这次实验命名">
+            <button type="submit" class="team-primary" id="team-save">创建存档</button>
+          </form>
+          <div id="team-readiness">
+            <p id="team-save-state"></p>
+            <button type="button" id="team-pause" hidden>暂停全组世界</button>
+          </div>
+          <h3 id="team-storage">已有存档</h3>
+          <ul id="team-files"></ul>
+        </section>
+      </div>
+    </dialog>
+    <dialog id="team-confirm" class="archive-dialog" aria-labelledby="team-confirm-title" aria-describedby="team-target team-effect">
+      <header><h2 id="team-confirm-title"></h2></header>
+      <p id="team-target"></p>
+      <p id="team-effect"></p>
+      <footer>
+        <button type="button" id="team-cancel" autofocus>取消</button>
+        <button type="button" id="team-commit"></button>
+      </footer>
+    </dialog>
     <dialog id="timetable-dialog" class="archive-dialog" aria-labelledby="timetable-title">
       <header>
         <div><h2 id="timetable-title">周课表</h2><p id="timetable-clock"></p></div>
@@ -272,6 +353,7 @@
           <button type="button" id="reset-export">先导出本轮</button>
         </div>
         <p class="preserve-note">已保存和导入的录像、模型配置与 API 密钥将完整保留。</p>
+        <p class="preserve-note" id="team-reset-note" hidden>重置前会为全组保存世界存档，可在小组协作中恢复。存档不含录像。</p>
         <p id="reset-feedback" class="dialog-status" role="status"></p>
         <footer><button type="button" id="cancel-reset" autofocus>取消</button><button id="confirm-reset" type="submit">确认重置</button></footer>
       </form>

@@ -235,6 +235,7 @@ test('288 deterministic ticks across two full days, all six students', async () 
         const action = s.schedule[s.activeStepIndex]
         assert.ok(action.startTick <= tick && tick < action.endTick)
         assert.equal(s.verb, action.eventId === 'practice_hobby' ? hobbyActions[hobbyByDorm[s.dorm]] :
+          action.eventId === 'study_in_library' && !action.args.book_title ? '自习' :
           campusEventRegistry.get(action.eventId)?.visual.verb)
         visited.get(s.id)!.add(s.locale)
       }

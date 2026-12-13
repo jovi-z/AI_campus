@@ -38,7 +38,7 @@ async function friends(t: TestContext, { host = 'student_01', tick = 94, first, 
     const body = JSON.parse(String(init?.body))
     const tools = body.tools?.map((tool: { function: { name: string } }) => tool.function.name) ?? []
     requests.push({ model: body.model, tools, prompt: JSON.stringify(body.messages) })
-    const choice = tools.includes('start_chat') ? { name: 'start_chat', arguments: { maxRounds: 1,
+    const choice = tools.includes('start_chat') ? { name: 'start_chat', arguments: { maxRounds: 2,
       openingLine: model?.unrelated ? '今天太阳挺好的。' : '我喜欢画画，平时会画些速写。' } }
       : tools.includes('accept_chat') ? { name: 'accept_chat', arguments: { reply: '嗯，挺好的。' } }
       : tools.includes('respond_appointment') ? { name: 'respond_appointment', arguments: {
@@ -69,6 +69,10 @@ async function friends(t: TestContext, { host = 'student_01', tick = 94, first, 
 for (const [host, tick] of [['student_01', 94], ['student_02', 96], ['student_05', 96], ['student_04', 94]] as const) {
   test('local hobby conversation, consent, both journeys and completion at ' + host, async t => {
     const { engine, a, b, hobby } = await friends(t, { host, tick })
+    // The first four lines discuss the hobby. The next tick contains the proposal and reply.
+    assert.equal(engine.getSocialState().activeChats[0].lines.length, 4)
+    assert.equal(engine.getSocialState().appointments.length, 0)
+    await engine.stepTick()
     const [promise] = engine.getSocialState().appointments
     assert.equal(promise?.activityEventId, 'hobby_together')
     assert.equal(promise.locale, a.dorm)
@@ -97,6 +101,7 @@ for (const [host, tick] of [['student_01', 94], ['student_02', 96], ['student_05
 
 test('late local invitation finds a gap tomorrow and does not mistake a question or denial for a disclosure', async t => {
   const { engine, a } = await friends(t, { tick: 124 })
+  await engine.stepTick()
   assert.deepEqual(disclosedHobbies(a, ['你喜欢画画吗？', '我不喜欢画画。', '我喜欢看他画画。', '我喜欢游戏。']), [])
   const [promise] = engine.getSocialState().appointments
   assert.equal(promise?.day, 2)

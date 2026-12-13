@@ -6,7 +6,7 @@ import type { PlannerContext, ScheduleStep, StudentKernelSnapshot } from '../../
 import { campusStudents, defaultPersonas } from '../../src/shared/students'
 import { MemoryStore } from '../memoryStore'
 import { planFallbackSegment } from '../mockPlanner'
-import { ensureGoals, expireGoals, finishGoals, receiveFact, restoreFacts, shareableFacts, syncGoals } from '../motivation'
+import { ensureGoals, expireGoals, finishGoals, matchesGoal, receiveFact, restoreFacts, shareableFacts, syncGoals } from '../motivation'
 import { ScheduleTools } from '../scheduleTools'
 import { WorldStateStore } from '../worldState'
 
@@ -143,6 +143,95 @@ test('the next primary goal can follow yesterday’s relevant course or a need t
   b.energy = 15
   ensureGoals(b, 2, 0, [])
   assert.equal(b.goals![0].eventId, 'drink_at_cafe')
+})
+
+test('reviewing the same course counts under different wording and requires a matching completed event', () => {
+  const { students: [, s], world, memory, finish } = fixture()
+  finish(s, step('attend_class', classroom, 84, 8))
+  memory.archiveDay(s.id, 1)
+  ensureGoals(s, 2, 0, [])
+  const goal = s.goals![0]
+  assert.equal(goal.factId, s.knownFacts![0].id)
+  const session = (topic: string) => step(study, library, 51, 2, { slots: 2, topic })
+  for (const topic of ['《数据结构》的边界条件', '复习数据结构中队列的边界情况', '用白板推演《数据结构》里没想通的边界条件', '翻阅《数据结构》讲义']) {
+    assert.ok(matchesGoal(s, goal, session(topic)))
+  }
+  const unrelatedBook = session('《数据结构》的资料')
+  unrelatedBook.args.book_title = world.snapshot().libraryBooks[0]
+  assert.equal(matchesGoal(s, goal, unrelatedBook), false)
+  const other = session('离散数学作业')
+  assert.equal(matchesGoal(s, goal, other), false)
+  const action = session('《数据结构》边界条件，顺手画教室连通图')
+  s.schedule = [action]
+  syncGoals(s, 2, 51)
+  assert.equal(goal.status, 'active')
+  const result = world.finishStep(s, action, 2, memory)!
+  assert.equal(result.details.book, undefined)
+  finishGoals(s, 2, 53, action, { ...result, details: { topic: other.args.topic } })
+  assert.equal(goal.status, 'active')
+  finishGoals(s, 2, 53, action, result)
+  assert.equal(goal.status, 'completed')
+  assert.equal(s.knownFacts?.some(f => f.kind === 'book'), false)
+})
+
+test('ordinary self-study does not activate a reading goal, offline reading chooses a real book at the desk', () => {
+  const { students, world, finish, memory } = fixture(), s = students[4]
+  ensureGoals(s, 1, 45, [])
+  const goal = s.goals![0]
+  s.locale = library
+  s.schedule = [step(study, library, 60, 2, { topic: '整理周末读书会提纲' })]
+  syncGoals(s, 1, 60)
+  finish(s, s.schedule[0])
+  assert.equal(goal.status, 'pending')
+  assert.equal(s.decisionLog?.some(l => l.title === '开始行动'), false)
+  assert.deepEqual(shareableFacts(s, 1), [])
+  const action = planFallbackSegment({ student: s, currLocale: library, currTick: 90, topology,
+    weather: 'clear', day: 1, goals: s.goals }, [])[0]
+  assert.equal(action.args.mode, 'read')
+  assert.equal(action.args.book_title, undefined)
+  s.schedule = [action]
+  const picked = world.openBook(s, action, 1)!
+  assert.ok(world.snapshot().libraryBooks.includes(picked.title))
+  syncGoals(s, 1, action.startTick)
+  assert.equal(goal.status, 'active')
+  assert.deepEqual(shareableFacts(s, 1), [])
+  finish(s, action)
+  assert.equal(goal.status, 'completed')
+  assert.equal(shareableFacts(s, 1)[0].title, picked.title)
+  assert.equal(memory.active(s.id).environmentMemories.at(-1)?.details.book, picked.title)
+})
+
+test('an ordinary library break can lead to a book without a goal, later study does not invent another book', () => {
+  const { students: [s], world, finish, memory } = fixture()
+  s.locale = library
+  const ctx: PlannerContext = { student: s, currLocale: library, currTick: 60, topology, weather: 'clear', day: 1 }
+  const [read] = planFallbackSegment(ctx, [])
+  assert.equal(read.eventId, study)
+  assert.equal(read.args.mode, 'read')
+  assert.equal(read.args.book_title, undefined)
+  const picked = world.openBook(s, read, 1)!
+  finish(s, read)
+  const [review] = planFallbackSegment({ ...ctx, currTick: 100 }, [], [], memory.experiences(s.id, 1))
+  assert.equal(review.eventId, study)
+  assert.equal(review.args.mode, 'study')
+  assert.equal(world.openBook(s, review, 1), undefined)
+  finish(s, review)
+  assert.deepEqual(shareableFacts(s, 1).map(f => f.title), [picked.title])
+  const another = step(study, library, 110, 2, { mode: 'read', topic: read.args.topic })
+  assert.notEqual(world.openBook(s, another, 1)?.title, picked.title)
+})
+
+test('a wish about a lecture or an outdoor route does not turn into a different assignment or dorm workout', () => {
+  const { students } = fixture(), botanist = students[2], runner = students[5]
+  ensureGoals(botanist, 2, 0, ['想给小册子补上几张新芽照片', '周四晚想听一场校园建筑讲座'])
+  assert.match(botanist.goals![0].title, /植物/)
+  ensureGoals(runner, 2, 0, ['想沿湖把采样点和晨跑路线实地串一遍'])
+  assert.match(runner.goals![0].title, /采样路线/)
+  assert.equal(matchesGoal(runner, runner.goals![0], step(study, library, 61, 5, { topic: '采样点与晨跑路线对照' })), true)
+  assert.equal(matchesGoal(runner, runner.goals![0], step(study, library, 61, 5, { topic: '晨跑路线' })), false)
+  ensureGoals(runner, 3, 0, ['想早起去操场晨跑'])
+  assert.equal(runner.goals![0].eventId, 'jog_at_sports_field')
+  assert.equal(runner.knownFacts, undefined)
 })
 
 test('a dish can guide the right meal, never another serving period or a second lunch', () => {

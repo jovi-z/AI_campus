@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { TICKS_PER_DAY, type ClientToServerMsg, type ServerToClientMsg, type WorldResetOptions, type PauseRequest } from '../src/shared/simContracts'
 import { CampusSimulationEngine } from './engine'
 import { RecordingError } from './recordingStore'
+import { commandAction, httpAction, TeamConflict } from './teamWorkspace'
 import { watchCustomCatalog } from './customCatalog'
 import { containsCredential, TeamBudget, teamCommand, teamHttp, teamRoute, teamSite, teamSocket, type TeamSite } from './teamAccess'
 
@@ -131,13 +132,44 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
   const method = request.method
   const parsedUrl = new URL(request.url)
   const path = parsedUrl.pathname
+  const session = site && teamHttp(site, request)
+  const team = site && engine.team
   if (site) {
-    const session = teamHttp(site, request)
     if (!session || !teamRoute(method, path)) return json({ error: '无权访问该接口。' }, 403)
     if (method !== 'GET' && budget && !budget.allow(session.user)) return json({ error: '操作太频繁，请稍后再试。' }, 429)
     if (path === '/api/session') return json({ ...session, modelEnabled: engine.students.some(s => !!engine.config.resolve(s.id)) })
   }
-  try {
+  async function route() {
+    if (session && team && path.startsWith('/api/team')) {
+      if (method === 'GET' && path === '/api/team') return json(team.summary(session.user, engine))
+      if (method === 'GET' && path === '/api/team/log') {
+        const before = parsedUrl.searchParams.has('before') ? Number(parsedUrl.searchParams.get('before')) : undefined
+        if (before !== undefined && (!Number.isSafeInteger(before) || before < 1)) throw new HttpError(400, '日志位置无效。')
+        return json(team.log(before))
+      }
+      if (method === 'PUT' && path === '/api/team/budget') {
+        team.costs.update(await jsonBody(request), engine.getLlmConfig())
+        return json({ ok: true })
+      }
+      if (method === 'POST' && path === '/api/team/saves') {
+        const { name } = requestObject(await jsonBody(request))
+        if (typeof name !== 'string' || containsCredential(engine, JSON.stringify(name)) ||
+            engine.recordings.sanitizeTitle(name) !== name.trim()) throw new HttpError(400, '请输入有效的存档名称，请勿包含敏感信息。')
+        await engine.saveTeamWorld(name, session.user)
+        return json({ ok: true })
+      }
+      const save = /^\/api\/team\/saves\/([a-f0-9-]{36})(\/restore)?$/.exec(path)
+      if (method === 'POST' && save?.[2]) {
+        const { expectedRecordingId, revision } = requestObject(await jsonBody(request))
+        if (typeof expectedRecordingId !== 'string' || typeof revision !== 'number') throw new TeamConflict('请重新确认当前世界。')
+        await engine.restoreTeamWorld(save[1], session.user, expectedRecordingId, revision)
+        return json({ ok: true })
+      }
+      if (method === 'DELETE' && save && !save[2]) {
+        team.saves.remove(save[1])
+        return json({ ok: true })
+      }
+    }
     if (method === 'OPTIONS') return new Response(null, { status: 204, headers })
     if (method === 'GET') {
       switch (path) {
@@ -161,7 +193,7 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
         case '/api/world/reset': {
           const options = resetOptions(request.body ? await jsonBody(request) : {})
           if (site && !options.expectedRecordingId) throw new HttpError(409, '请确认当前录像后再重置。')
-          return json(await engine.resetWorld(options))
+          return json(await (session ? engine.resetSharedWorld(options, session.user) : engine.resetWorld(options)))
         }
         case '/api/recordings/export': {
           const { id, title } = requestObject(await jsonBody(request))
@@ -225,7 +257,15 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
       return json({ ok: true })
     }
     return json({ error: '接口不存在' }, 404)
+  }
+  try {
+    if (team && session && method !== 'GET') {
+      const replacesWorld = path === '/api/world/reset' || path.endsWith('/restore')
+      return await team.operation(session.user, httpAction(method, path), engine.meta, route, replacesWorld)
+    }
+    return await route()
   } catch (error) {
+    if (error instanceof TeamConflict) return json({ error: error.message }, 409)
     if (error instanceof HttpError || error instanceof RecordingError) return json({ error: error.message }, error.status)
     if (site && !(error instanceof Error && !('code' in error) && !(error instanceof SyntaxError))) {
       return json({ error: '请求未完成，请检查输入或稍后重试。' }, 400)
@@ -272,13 +312,21 @@ async function startServer() {
   const sockets = new WebSocketServer({ server: http, maxPayload: 16 * 1024,
     verifyClient: (info: { origin: string; req: IncomingMessage }) =>
       site ? !!socketSession(info.req) : localViewer(info.origin || null) })
+  const awaitingPong = new WeakSet<WebSocket>()
   const heartbeat = site && setInterval(() => {
-    for (const socket of sockets.clients) if (socket.readyState === WebSocket.OPEN) socket.ping()
+    for (const socket of sockets.clients) {
+      if (socket.readyState !== WebSocket.OPEN) continue
+      if (awaitingPong.has(socket)) { socket.terminate(); continue }
+      awaitingPong.add(socket)
+      socket.ping()
+    }
   }, 25_000)
   // Maintenance restarts can leave a paused world untouched when the handbook reconnects.
   let firstViewer = !site && process.env.CAMPUS_START_PAUSED !== '1'
   sockets.on('connection', (socket, req) => {
     const session = socketSession(req)
+    const leave = session && engine.team?.connect(session.user)
+    if (session) socket.on('pong', () => awaitingPong.delete(socket))
     function send(message: ServerToClientMsg) {
       if (socket.readyState !== WebSocket.OPEN) return
       if (site && socket.bufferedAmount > 4 * 1024 * 1024) return socket.terminate()
@@ -297,14 +345,16 @@ async function startServer() {
         if (site && (!session || !budget.allow(session.user))) return socket.close(1008, '操作太频繁')
         const command = parseCommand(data.toString())
         if (site && !teamCommand(command)) throw new Error('请通过手册的确认窗口进行操作。')
-        await engine.dispatch(command)
+        if (session && engine.team) {
+          await engine.team.operation(session.user, commandAction(command), engine.meta, () => engine.dispatch(command))
+        } else await engine.dispatch(command)
       } catch (error) {
         send({ type: 'error', message: error instanceof Error && !(error instanceof SyntaxError) && !(site && 'code' in error)
           ? error.message : '命令格式错误' })
       }
     })
     socket.on('error', () => socket.terminate())
-    socket.once('close', unsubscribe)
+    socket.once('close', () => { unsubscribe(); leave?.() })
   })
   http.once('error', (error: NodeJS.ErrnoException) => {
     console.error(`校园内核无法监听端口 ${port}（${error.code ?? '监听失败'}）`)

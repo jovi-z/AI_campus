@@ -204,7 +204,8 @@ test('genuine history controls the first slot, hides both identities, preserves 
   const result = await engine.triggerEncounter(a)
   assert.equal(result.status, 'started')
   const [chat] = engine.getSocialState().activeChats
-  assert.equal(chat.maxSlots, 1)
+  assert.equal(chat.maxSlots, 2)
+  assert.equal(current(engine, a).slots, 1)
   assert.equal(chat.lines.length, 4)
   assert.equal(chat.lines[1].text, '嗯')
   assert.equal(chat.lines[3].text, '好')
@@ -247,7 +248,7 @@ test('an urgent meal takes priority over an encounter and does not consume eithe
 })
 
 test('only a speaker introducing themselves can teach the listener their name and major', async t => {
-  const { engine } = await setup(t, { unfamiliar: true, script: { greeting: '我叫陈子谦，我学计算机科学。' } })
+  const { engine } = await setup(t, { unfamiliar: true, script: { rounds: 2, greeting: '我叫陈子谦，我学计算机科学。' } })
   await engine.updatePersona(a, { initiative: 100 })
   await engine.triggerEncounter(a)
   await engine.stepTick()
@@ -258,7 +259,7 @@ test('only a speaker introducing themselves can teach the listener their name an
 test('the fact tool transfers only a spoken excerpt, never a forged ID or a private prompt', async t => {
   for (const valid of [true, false]) {
     const { engine, requests } = await setup(t, { unfamiliar: true, script: {
-      openingLine: '公告栏上写的什么呀？', greeting: '嗯？',
+      rounds: 2, openingLine: '公告栏上写的什么呀？', greeting: '嗯？',
       turn: id => id === a ? { name: 'share_information', args: { infoId: valid ? 'bulletin:seen' : 'bulletin:guessed' } }
         : { name: 'reply_chat', args: { text: '谢谢' } },
     } })
@@ -367,7 +368,10 @@ for (const [venue, budget] of [[plaza, 4], [library, 2]] as const) {
         assert.deepEqual(actor.faceToward, peer.position)
       }
       // Reading frames and status never advances a round.
-      assert.equal(requests.filter(r => r.tools.includes('reply_chat')).length, 4 * (slot + 1))
+      assert.equal(requests.filter(r => r.tools.includes('reply_chat')).length, 4 * (slot + 1) - 2)
+      assert.equal(chat.lines.filter(line => line.tick === meetingTick + slot).length, 4)
+      assert.equal(current(engine, a).slots, slot + 1)
+      assert.equal(current(engine, b).endTick, meetingTick + slot + 1)
       await engine.stepTick()
     }
     assert.equal(engine.meta.tickInDay, meetingTick + budget)
@@ -377,28 +381,83 @@ for (const [venue, budget] of [[plaza, 4], [library, 2]] as const) {
     assert.equal(cooldown.untilTick, meetingTick + budget + 8)
     assert.ok(engine.students.every(s => !s.faceToward && !s.chatPartnerId))
     const memory = engine.getStudentMemory(a).dialogueMemories.at(-1)!
-    assert.equal(memory.lines.length, 2 + budget * 4)
+    assert.equal(memory.lines.length, budget * 4)
+    assert.equal(memory.slots, budget)
     assert.deepEqual(memory.lines, engine.getStudentMemory(b).dialogueMemories.at(-1)!.lines)
   })
 }
 
-test('either partner may end any round, including round one, at ceil(rounds / 2) slots', async t => {
-  for (let endRound = 1; endRound <= 8; endRound++) {
-    await t.test('round ' + endRound, async t => {
-      const endingSpeaker = endRound % 2 ? b : a
-      const { engine } = await setup(t, { script: { turn: (id, round) => id === endingSpeaker && round === endRound
-        ? { name: 'end_chat', args: { closingLine: closing } } : undefined } })
+test('the opening and each reply count towards four utterances per tick, rounding up on either speaker', async t => {
+  for (let length = 2; length <= 16; length++) {
+    await t.test(length + ' spoken lines', async t => {
+      const endingSpeaker = length % 2 ? a : b
+      const { engine, requests } = await setup(t, { script: {
+        rounds: length === 2 ? 1 : 8,
+        turn: (id, turn) => id === endingSpeaker && turn === Math.ceil(length / 2) - 1
+          ? { name: 'end_chat', args: { closingLine: closing } } : undefined,
+      } })
       await engine.triggerEncounter(a, b)
-      const duration = Math.ceil(endRound / 2)
+      const duration = Math.ceil(length / 4)
       for (let i = 0; i < duration; i++) {
-        assert.equal(engine.getSocialState().activeChats.length, 1)
+        const [chat] = engine.getSocialState().activeChats
+        assert.equal(chat.lines.filter(l => l.tick === meetingTick + i).length, Math.min(4, length - 4 * i))
+        assert.equal(current(engine, a).slots, i + 1)
+        assert.equal(chat.lines.length, requests.length)
         await engine.stepTick()
       }
       assert.equal(engine.getSocialState().activeChats.length, 0)
-      const lines = engine.getStudentMemory(a).dialogueMemories.at(-1)!.lines
-      assert.match(lines.at(-1)!, /我先去交作业啦，回头见/)
-      assert.equal(lines.length, 2 + 2 * (endRound - 1) + (endingSpeaker === a ? 1 : 2))
+      for (const id of pair) {
+        const memory = engine.getStudentMemory(id).dialogueMemories.at(-1)!
+        assert.equal(memory.slots, duration)
+        assert.equal(memory.lines.length, length)
+        if (length > 2) assert.match(memory.lines.at(-1)!, /我先去交作业啦，回头见/)
+      }
     })
+  }
+})
+
+test('a first conversation can ask a follow-up and use new introductions without revealing names in advance', async t => {
+  const { engine, requests } = await setup(t, { unfamiliar: true, script: {
+    openingLine: '同学，今天这边人好多。', greeting: '是啊，我叫陈子谦。',
+    turn: (id, turn) => ({ name: 'reply_chat', args: { text: id === a
+      ? turn === 1 ? '陈子谦，你学什么的？' : '平时会做些什么？'
+      : turn === 1 ? '我学计算机科学。' : '有时候会打游戏。' } }),
+  } })
+  await engine.updatePersona(a, { initiative: 100 })
+  await engine.updatePersona(b, { receptivity: 100 })
+  await engine.triggerEncounter(a, b)
+  assert.ok(!JSON.stringify(requests[0].messages).includes('陈子谦'))
+  assert.equal(engine.social.activeChatsFor(1)[0].lines[2].text, '陈子谦，你学什么的？')
+  await engine.stepTick()
+  const [chat] = engine.social.activeChatsFor(1)
+  assert.equal(chat.maxSlots, 2)
+  assert.equal(chat.lines.length, 8)
+  assert.ok(requests.every(r => !r.tools.includes('propose_appointment')))
+  await engine.stepTick()
+  assert.deepEqual(knownPeer(engine.memory, a, b), { count: 1, name: '陈子谦', major: '计算机科学' })
+})
+
+test('an invitation at line four awaits a real reply after restart and cannot be forged at the last line', async t => {
+  for (const rounds of [2, 3]) {
+    const { engine, options, requests } = await setup(t, { dir: stateDirectory(t), script: { rounds,
+      turn: (id, turn) => id === b && turn === 1 ? { name: 'propose_appointment', args: proposal } : undefined,
+    } })
+    await engine.triggerEncounter(a, b)
+    assert.equal(engine.social.visibleAppointments(1).length, 0)
+    assert.equal(requests.length, 4)
+    assert.equal(requests[3].tools.includes('propose_appointment'), rounds > 2)
+    engine.dispose()
+    const next = await CampusSimulationEngine.create(options)
+    t.after(() => next.dispose())
+    await next.stepTick()
+    assert.equal(requests.filter(q => q.tools.includes('respond_appointment')).length, rounds > 2 ? 1 : 0)
+    assert.equal(next.social.visibleAppointments(1).length, rounds > 2 ? 1 : 0)
+    if (rounds > 2) {
+      const [chat] = next.social.activeChatsFor(1)
+      assert.equal(chat.lines[4].tick, meetingTick + 1)
+      assert.equal(chat.lines[4].speakerId, a)
+      assert.equal(chat.lines[4].text, agreement)
+    }
   }
 })
 
@@ -428,7 +487,7 @@ test('bound providers alternate, both remember every spoken line, and affinity w
   const before = engine.getRelationships()
   await engine.triggerEncounter(a, b)
   await stepTo(engine, meetingTick + 2)
-  assert.deepEqual(requests.map(r => r.id), [a, b, a, b, a, b, a, b, a, b])
+  assert.deepEqual(requests.map(r => r.id), [a, b, a, b, a, b, a, b])
   for (const request of requests) assert.equal(request.url, 'http://' + request.id.replace('_', '-') + '.localhost/v1/chat/completions')
   const spoken = requests.map(r => String(r.call?.args.openingLine ?? r.call?.args.reply ?? r.call?.args.text))
   for (const id of pair) {
@@ -557,7 +616,7 @@ test('ordinary dialogue cannot promise an unregistered meeting, even in a farewe
 })
 
 test('a missing or contradictory answer cannot confirm a plan on behalf of the listener', async t => {
-  const invalid = await setup(t, { script: { rounds: 1, turn: () => ({ name: 'invalid', args: {} }) } })
+  const invalid = await setup(t, { script: { rounds: 2, turn: () => ({ name: 'invalid', args: {} }) } })
   await invalid.engine.triggerEncounter(a, b)
   assert.equal(invalid.engine.getSocialState().appointments.length, 0)
   assert.ok(!invalid.requests.some(r => r.tools.includes('respond_appointment')))
@@ -609,7 +668,13 @@ test('a live-registered activity appears in prompts, lands in two schedules, per
   assert.ok(summary.pairActivities.some((event: { id: string }) => event.id === custom))
   assert.equal(summary.activeChats.length, 1)
   assert.ok(requests.some(r => r.tools.includes('propose_appointment') && r.messages.some(m => m.content.includes(custom))))
+  assert.equal(summary.activeChats[0].lines.length, 4)
+  assert.equal(summary.activeChats[0].lines[3].text, pitch)
+  assert.equal(summary.appointments.length, 0)
+  assert.ok(!requests.some(r => r.tools.includes('respond_appointment')))
+  await engine.stepTick()
   assert.deepEqual(requests.filter(r => r.tools.includes('respond_appointment')).map(r => r.id), [a])
+  assert.equal(engine.getSocialState().activeChats[0].lines[4].tick, meetingTick + 1)
   const [appt] = engine.getSocialState().appointments
   assert.equal(appt.activityEventId, custom)
   assert.equal(appt.title, invite.title)
@@ -965,7 +1030,7 @@ test('a recovered chat continues its next two rounds without replaying lines or 
   const restored = await CampusSimulationEngine.create(options)
   t.after(() => restored.dispose())
   assert.deepEqual(restored.getSocialState().activeChats[0], before)
-  assert.equal(requests.length, 6)
+  assert.equal(requests.length, 4)
   await restored.stepTick()
   const next = restored.getSocialState().activeChats[0]
   assert.deepEqual(next.lines.slice(0, before.lines.length), before.lines)

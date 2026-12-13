@@ -142,7 +142,9 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
     if (['read_bulletin_board', 'post_campus_bulletin', 'eat_at_canteen', 'dine_together', 'class_attendance',
       'initiate_chat', 'attend_class', 'inspect_activity'].includes(event.eventId)) continue
     if (peerId && (event.locale !== locale || event.details.appointmentId)) continue
-    if (event.eventId === 'study_in_library' && !event.details.topic) continue
+    // Shelf reading already has a fact with the actual title. A requested
+    // reading direction may differ from the book the student found.
+    if (event.eventId === 'study_in_library' && (event.details.book || !event.details.topic)) continue
     const text = event.eventId === 'study_in_library' ? '在图书馆复习了' + event.details.topic : event.summary
     candidates.push({ priority: priority(event.locale), day: event.day, tick: event.tick, text })
   }

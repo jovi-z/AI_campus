@@ -96,7 +96,7 @@ export const campusEvents = [
     status: 'ready',
   }),
 
-  defineEvent<{ slots: number; topic?: string; book_title?: string }>({
+  defineEvent<{ slots: number; mode?: 'read' | 'study'; topic?: string; book_title?: string }>({
     id: 'study_in_library',
     name: '在图书馆阅读或自习',
     category: 'solo',
@@ -109,8 +109,9 @@ export const campusEvents = [
     timing: { kind: 'bounded', minSlots: 2, maxSlots: 12 },
     interruptible: true,
     parameters: {
-      topic: { type: 'string', description: '自习或研究主题（可选）' },
-      book_title: { type: 'string', description: '正在阅读的馆内书名（可选）' },
+      mode: { type: 'string', enum: ['read', 'study'], description: 'read 到馆选书并阅读，study 自习或复习自己的资料' },
+      topic: { type: 'string', description: '想读的方向或自习主题，复习课程时写出课程名' },
+      book_title: { type: 'string', description: '已知的具体书名。留空会在到馆阅读时从书架上挑选' },
     },
     effects: {
       energyDeltaPerSlot: -2,
@@ -120,12 +121,8 @@ export const campusEvents = [
       verb: '阅读',
       poseHint: 'read',
       propAnchor: 'reading_table',
-      bubbleTemplate: (_ctx, args) =>
-        args.book_title
-          ? '先整理一下资料。'
-          : args.topic
-            ? `专注研究：${String(args.topic)}`
-            : '安静看会儿书……',
+      bubbleTemplate: (_ctx, args) => args.mode === 'read' || args.book_title
+        ? '看看书架上有什么。' : args.topic ? `整理一下${String(args.topic)}。` : '安静自习一会儿。',
       visualNotes: '小人走到图书馆阅读桌或写作桌前，触发内置 read 翻书姿势（若 topic 包含写作/画图可切换 write 姿势）。',
     },
     status: 'ready',

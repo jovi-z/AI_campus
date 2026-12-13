@@ -7,8 +7,11 @@ export type { StudentPersona } from './students'
 export const SLOT_MINUTES = 10
 export const TICKS_PER_DAY = 144
 export const BASE_MS_PER_TICK = 2000
+/** The opening, acceptance, invitations and farewells all count as spoken lines. */
+export const CHAT_LINES_PER_TICK = 4
+export const CHAT_ROUNDS_PER_TICK = CHAT_LINES_PER_TICK / 2
 /** Bump when changing simulation behaviour, independent of the recording file format. */
-export const KERNEL_VERSION = '2026.12.12.3'
+export const KERNEL_VERSION = '2026.12.12.5'
 
 /** Half-open interval [startTick, endTick) in one simulation day. */
 export interface ScheduleStep {

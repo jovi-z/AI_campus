@@ -1,7 +1,7 @@
 /** Reproducible offline comparison. Never reads local state or provider credentials. */
 import { CampusSimulationEngine } from '../server/engine'
 import type { ActiveChatSession } from '../server/socialStore'
-import { TICKS_PER_DAY, type DecisionEntry, type StudentGoal } from '../src/shared/simContracts'
+import { CHAT_LINES_PER_TICK, TICKS_PER_DAY, type DecisionEntry, type StudentGoal } from '../src/shared/simContracts'
 
 function seeded(value: number) {
   return () => (value = (Math.imul(1664525, value) + 1013904223) >>> 0) / 4294967296
@@ -34,7 +34,19 @@ async function run(seed: number, days: number) {
       }
       await engine.stepTick()
     }
-    return { seed, days, chats: [...chats.values()], first, logs: [...logs].flat(), goals: [...goals.values()],
+    let maxLinesPerTick = 0, slotMismatches = 0
+    for (const chat of chats.values()) {
+      const counts = new Map<number, number>()
+      for (const line of chat.lines) counts.set(line.tick, (counts.get(line.tick) ?? 0) + 1)
+      maxLinesPerTick = Math.max(maxLinesPerTick, ...counts.values())
+      const slots = Math.ceil(chat.lines.length / CHAT_LINES_PER_TICK)
+      if (counts.size !== slots || [chat.initiatorId, chat.responderId].some(id =>
+        engine.memory.dialogues(id).find(m => m.id === chat.id)?.slots !== slots)) slotMismatches++
+    }
+    const booksRead = engine.students.flatMap(s => engine.memory.experiences(s.id, 1))
+      .filter(m => m.eventId === 'study_in_library' && m.details.book).length
+    return { seed, days, chats: [...chats.values()], first, maxLinesPerTick, slotMismatches, booksRead,
+      logs: [...logs].flat(), goals: [...goals.values()],
       appointments: engine.getSocialState().appointments, transfers: [...transfers.values()] }
   } finally { engine.dispose() }
 }
@@ -43,6 +55,7 @@ function summary(runs: Awaited<ReturnType<typeof run>>[]) {
   const days = runs.reduce((n, r) => n + r.days, 0)
   const chats = runs.flatMap(r => r.chats)
   const first = runs.flatMap(r => r.chats.filter(c => r.first.has(c.id)))
+  const returning = runs.flatMap(r => r.chats.filter(c => !r.first.has(c.id)))
   const unique = new Set(chats.map(c => c.lines[0].text)).size
   const logs = runs.flatMap(r => r.logs)
   const count = (title: string) => logs.filter(l => l.title === title).length
@@ -56,6 +69,11 @@ function summary(runs: Awaited<ReturnType<typeof run>>[]) {
   return { days, chats: chats.length, chatsPerDay: ratio(chats.length, days), openingTypes: unique,
     repeatedOpeningRate: ratio(chats.length - unique, chats.length), firstChats: first.length,
     meanFirstLines: ratio(first.reduce((n, c) => n + c.lines.length, 0), first.length),
+    returningChats: returning.length,
+    meanReturningLines: ratio(returning.reduce((n, c) => n + c.lines.length, 0), returning.length),
+    maxLinesPerTick: Math.max(...runs.map(r => r.maxLinesPerTick)),
+    slotMismatches: runs.reduce((n, r) => n + r.slotMismatches, 0),
+    booksRead: runs.reduce((n, r) => n + r.booksRead, 0),
     maxFirstLines: Math.max(0, ...first.map(c => c.lines.length)),
     firstInvites: first.filter(c => c.attemptedInvitation || c.appointmentIds.length).length, passed: count('放弃搭话'),
     attempts, declined, refusalRate: ratio(declined, attempts),

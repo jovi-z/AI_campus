@@ -4,9 +4,9 @@ import { hobbyActions, hobbyByDorm, hobbyFromText, interestsOf } from '../src/sh
 import { currentActivity, venues } from './environment/calendar'
 import { hearActivity } from './environment/perception'
 import type { EnvironmentMemory } from './memoryStore'
+import { library, wantsShelfBook } from './library'
 import { activitySource, isCurrentDish, type BulletinPost, type CampusCourse } from './worldState'
 
-const library = 'indoor_library'
 const classroom = 'indoor_teaching_building'
 const plaza = 'outdoor_plaza_01'
 const field = 'outdoor_sports_field'
@@ -16,7 +16,7 @@ const meal = 'eat_at_canteen'
 
 type Objective = Pick<StudentGoal, 'eventId' | 'locale' | 'title' | 'args'>
 const studyTopic = (topic: string): Objective => ({
-  eventId: study, locale: library, title: '去图书馆整理' + topic, args: { topic },
+  eventId: study, locale: library, title: '去图书馆整理' + topic, args: { mode: 'study', topic },
 })
 
 // Choose only activities the campus can actually execute. A wish influences a choice,
@@ -27,21 +27,28 @@ const interests: [RegExp, Objective][] = [
   [/建筑|草图|速写|采光/, studyTopic('建筑草图')],
   [/算法|程序|边界条件|计算机|数据结构/, studyTopic('算法练习')],
   [/植物|新芽|苔藓|生物/, studyTopic('植物观察笔记')],
-  [/读书|阅读|看书|借书|文学|诗|图书馆/, { eventId: study, locale: library, title: '去图书馆找本书读一读' }],
+  [/读书|阅读|看书|借书|文学|诗|图书馆/, { eventId: study, locale: library, title: '去图书馆找本书读一读', args: { mode: 'read' } }],
 ]
 
 function primary(s: Student, day: number, wishes: string[]) {
   if (s.energy <= 20) return { eventId: 'drink_at_cafe', locale: 'indoor_flower_cafe',
     title: '找个空档去花房咖啡厅歇一会儿', reason: '最近有些疲惫，今天想给自己留点休息时间。' }
+  // A talk's subject is not an assignment. A route with sampling stops
+  // needs a map first, not a generic workout in the dorm.
+  const actionable = wishes.filter(text => !/讲座|听讲|看展|摄影展|歌会/.test(text))
+  if (actionable.some(text => /采样|水样/.test(text) && /路线|沿湖|镜湖|串.*点|理成.*图/.test(text))) {
+    return { ...studyTopic('镜湖采样路线'), reason: '想沿湖核对采样点，先把路线标在图上。' }
+  }
   const hobby = hobbyByDorm[s.dorm]
   if (hobby && interestsOf(s.persona).includes(hobby)) {
-    const wish = wishes.some(text => hobbyFromText(text) === hobby)
+    const wish = actionable.some(text => hobbyFromText(text) === hobby &&
+      (hobby !== 'sport' || /寝室|宿舍|力量|体能|跳绳|哑铃|拉伸|训练垫/.test(text)))
     const freeDay = (day - 1) % 7 === 5 + Number(s.id.slice(-2)) % 2
-    if (wish || freeDay) return { eventId: 'practice_hobby', args: { hobby }, locale: s.dorm,
+    if (wish || (freeDay && !actionable.length)) return { eventId: 'practice_hobby', args: { hobby }, locale: s.dorm,
       title: '找时间在寝室' + hobbyActions[hobby], reason: wish ? '昨晚还惦记着这件事。' : '周末没有课，想给喜欢的事情留点时间。' }
   }
   const clues = [
-    ['昨晚还惦记着', wishes.join(' ')], ['最近在关注', s.persona?.bio],
+    ...actionable.map(text => ['昨晚还惦记着', text]), ['最近在关注', s.persona?.bio],
     ['平时喜欢', s.persona?.hobbies.join(' ')], ['专业方向涉及', s.major],
   ]
   for (const [reason, text] of clues) {
@@ -82,7 +89,7 @@ function opportunity(fact: KnownFact): Objective {
       return { eventId: read, locale: fact.locale,
         title: `去${fact.locale === classroom ? '教学楼' : '广场'}核实《${fact.title}》` }
     case 'book':
-      return { eventId: study, locale: library, title: `读一读《${fact.title}》`, args: { book_title: fact.title } }
+      return { eventId: study, locale: library, title: `读一读《${fact.title}》`, args: { mode: 'read', book_title: fact.title } }
     case 'course':
       return studyTopic(`《${fact.title}》的资料`)
     case 'dish':
@@ -122,7 +129,7 @@ function observations(studentId: string, event: EnvironmentMemory): KnownFact[] 
     }
     case 'study_in_library':
       return typeof details.book === 'string' && details.book
-        ? [fact('book', details.book, details.book, `图书馆有《${details.book}》`)] : []
+        ? [fact('book', details.book, details.book, `在图书馆读过《${details.book}》`)] : []
     default: return []
   }
 }
@@ -186,19 +193,45 @@ export function receiveFact(s: Student, day: number, tick: number, fact: KnownFa
   return true
 }
 
-function matches(goal: StudentGoal, step: ScheduleStep) {
+// Free-form plans can describe a concrete part of a standing assignment.
+// Require both the subject and the type of work, not just a shared noun.
+const studyClues: Record<string, RegExp[]> = {
+  算法练习: [/算法/, /练习|做题|题解|算法题|推导|刷题/],
+  建筑草图: [/建筑|采光|窗洞|窗边/, /草图|速写|画图|手绘/],
+  植物观察笔记: [/植物|新芽|苔藓/, /笔记|观察记录|手记/],
+  镜湖采样路线: [/采样|水样/, /路线|线路|沿湖.*图|点位图/],
+}
+
+function matchesTopic(s: Student, goal: StudentGoal, topic: unknown) {
+  const expected = goal.args?.topic
+  if (!expected) return true
+  if (typeof topic !== 'string' || !topic.trim()) return false
+  // Resolve the exact course attached to the goal. "《数据结构》的资料"
+  // is a display label; revision may focus on one specific part of it.
+  const course = goal.factId && s.knownFacts?.find(f => f.kind === 'course' && f.id === goal.factId)
+  const normalize = (text: string) => text.replace(/[\s《》“”‘’]/gu, '')
+  if (course) return normalize(topic).includes(normalize(course.title))
+  const actual = normalize(topic)
+  return actual.includes(normalize(expected)) || (studyClues[expected]?.every(pattern => pattern.test(actual)) ?? false)
+}
+
+export function matchesGoal(s: Student, goal: StudentGoal, step: ScheduleStep) {
   const same = goal.eventId === step.eventId || goal.eventId === meal && step.eventId === 'dine_together'
-  return same && goal.locale === step.locale &&
-    (!goal.args?.hobby || step.args.hobby === goal.args.hobby) &&
-    (!goal.args?.topic || String(step.args.topic ?? '').includes(goal.args.topic))
+  if (!same || goal.locale !== step.locale) return false
+  if (goal.args?.hobby && step.args.hobby !== goal.args.hobby) return false
+  if (goal.eventId === study && !goal.args?.topic) {
+    if (!wantsShelfBook(step)) return false
+    return !goal.args?.book_title || String(step.args.book_title ?? '').includes(goal.args.book_title)
+  }
+  if (goal.eventId === study && wantsShelfBook(step)) return false
+  return matchesTopic(s, goal, step.args.topic)
 }
 
 export function syncGoals(s: Student, day: number, tick: number) {
   const step = s.schedule[s.activeStepIndex]
   for (const goal of s.goals ?? []) {
     if (goal.day !== day || goal.status === 'completed' || goal.status === 'expired') continue
-    const acting = step && step.startTick <= tick && tick < step.endTick && matches(goal, step) &&
-      (!goal.args?.book_title || String(step.args.book_title ?? '').includes(goal.args.book_title)) &&
+    const acting = step && step.startTick <= tick && tick < step.endTick && matchesGoal(s, goal, step) &&
       (!goal.args?.meal_note || String(step.args.meal_note ?? '').includes(goal.args.meal_note))
     if (!acting && goal.eventId === meal && !isCurrentDish(goal.factId, day, tick)) {
       goal.status = 'expired'
@@ -219,13 +252,14 @@ export function finishGoals(s: Student, day: number, tick: number, step: Schedul
       (event.details.status !== undefined && event.details.status !== 'completed')) return
   const observed = observe(s, event)
   for (const goal of s.goals ?? []) {
-    if (goal.day !== day || goal.status === 'completed' || goal.status === 'expired' || !matches(goal, step)) continue
+    if (goal.day !== day || goal.status === 'completed' || goal.status === 'expired' || !matchesGoal(s, goal, step)) continue
     // A generic visit to the library or the board does not verify a specific recommendation.
     const confirmation = observed.find(fact => fact.id === goal.factId)
     if (goal.factId && !goal.args?.topic && !confirmation) continue
     if (goal.eventId === meal && !event.details.dish) continue
     if (goal.args?.hobby && event.details.hobby !== goal.args.hobby) continue
-    if (goal.args?.topic && !String(event.details.topic ?? '').includes(goal.args.topic)) continue
+    if (!matchesTopic(s, goal, event.details.topic)) continue
+    if (goal.args?.book_title && event.details.book !== goal.args.book_title) continue
     if (goal.eventId === study && !goal.args?.topic && !event.details.book) continue
     goal.status = 'completed'
     const evidence = confirmation?.kind === 'bulletin' ? `在公告栏看到了《${confirmation.title}》的原文。`

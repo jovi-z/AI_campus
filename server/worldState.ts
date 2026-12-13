@@ -2,9 +2,10 @@ import { coursesForDay, type CampusCourse } from '../src/shared/timetable'
 import { hobbyActions, hobbyByDorm } from '../src/shared/hobbies'
 import type { CampusTopology } from '../src/campusRoutes'
 import type { StudentFrame } from '../src/shared/protocol'
-import type { ScheduleStep } from '../src/shared/simContracts'
+import type { ScheduleStep, StudentKernelSnapshot } from '../src/shared/simContracts'
 import { defaultPersonas, type StudentPersona } from '../src/shared/students'
 import type { MemoryStore } from './memoryStore'
+import { chooseBook, library } from './library'
 import { DEFAULT_STATE_DIR, readState, writeState } from './stateFiles'
 
 const classroom = 'indoor_teaching_building'
@@ -164,6 +165,19 @@ export class WorldStateStore {
     }
   }
 
+  /** Pin the chosen title on this specific active step so a restart or later
+   * change in the student's interests cannot change what they were reading. */
+  openBook(student: StudentKernelSnapshot, step: ScheduleStep, day: number) {
+    if (student.locale !== library) return
+    const choice = chooseBook(this.world.libraryBooks, student, step, day)
+    if (choice) {
+      step.args.book_title = choice.title
+      if (choice.substituted) step.args.substituted = true
+      else delete step.args.substituted
+    } else if (!this.world.libraryBooks.length) step.args.mode = 'study'
+    return choice
+  }
+
   finishStep(student: Pick<StudentFrame, 'id' | 'name'>, step: ScheduleStep, day: number, memory: MemoryStore,
       notices: BulletinPost[] = []) {
     if ('status' in step && step.status !== 'completed') return
@@ -227,20 +241,16 @@ export class WorldStateStore {
           `${appointmentId}:completed:${student.id}`)
       }
       case 'study_in_library': {
-        const books = this.world.libraryBooks
-        const request = requestText(args.book_title)
+        if (locale !== library || tick - step.startTick < 2) return
         const topic = requestText(args.topic)
-        const choice = requestedItem(books, request || requestText(step.note))
-        const own = /自带|自己带|私[有人]|无书|不借书/.test(request + ' ' + requestText(step.note)) ||
-          (!choice && /笔记|讲义|课件|资料|作业|草图|教材|习题|论文/.test(request))
-        if (own || (!request && !choice && topic)) {
+        const choice = chooseBook(this.world.libraryBooks, student, step, day)
+        if (!choice) {
           return record(`在图书馆${topic ? '整理了' + topic : '复习了自带的资料'}。`, { ...(topic && { topic }) })
         }
-        const book = choice ?? books[(studentIds.indexOf(student.id) + day) % books.length]
-        const substituted = !!request && !choice
-        const text = book ? (substituted ? '没找到指定的书，改翻了' : '翻了') + `《${book}》` : '整理了笔记'
-        return record(`在图书馆${text}${topic ? '，复习了' + topic : ''}。`,
-          { ...(book && { book }), ...(topic && { topic }), ...(substituted && { substituted }) })
+        const book = choice.title
+        const substituted = choice.substituted || args.substituted === true
+        return record(`在图书馆${substituted ? '没找到指定的书，改翻了' : '读了'}《${book}》${step.slots * 10}分钟。`,
+          { book, slots: step.slots, ...(topic && { topic }), ...(substituted && { substituted }) })
       }
       case 'drink_at_cafe': {
         const drink = typeof args.drink === 'string' ? args.drink : '热拿铁'

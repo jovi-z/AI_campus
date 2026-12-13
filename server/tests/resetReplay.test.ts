@@ -464,14 +464,31 @@ test('world reset drops delayed dream, encounter and chat-turn responses', { tim
       const started = new Promise<AbortSignal>(resolve => { notify = resolve })
       const transport = new Promise<Response>(resolve => { release = resolve })
       const dirs = temporaryDirectories(t)
+      // A local pair can now finish at four lines. Start an explicitly longer
+      // exchange so the reset always interrupts a real second-frame model call.
+      const opening = [
+        { name: 'start_chat', args: { openingLine: '你今天来广场散步吗？', maxRounds: 4 } },
+        { name: 'accept_chat', args: { reply: '是啊，你呢？' } },
+        { name: 'reply_chat', args: { text: '我也是，这里树荫多。' } },
+        { name: 'reply_chat', args: { text: '你平时都什么时候过来？' } },
+      ]
       const engine = await fixture(t, { ...dirs, fetchImpl: async (_url, init) => {
+        if (phase === 'chat turn' && opening.length) {
+          return Response.json({ choices: [{ message: { content: JSON.stringify(opening.shift()) } }] })
+        }
         notify(init!.signal!)
         return transport // Deliberately ignores the fetch signal.
       } })
-      if (phase !== 'dream') await familiarPair(engine)
-      if (phase === 'chat turn') await meet(engine)
-      if (phase === 'encounter') while (engine.meta.tickInDay < 54) await engine.stepTick()
-      await engine.updateLlmConfig(config)
+      if (phase !== 'dream') {
+        await familiarPair(engine)
+        while (engine.meta.tickInDay < 54) await engine.stepTick()
+      }
+      if (phase === 'chat turn') {
+        await engine.updateLlmConfig({ ...config, studentProviders: { [a]: 'seminar', [b]: 'seminar' } })
+        assert.equal((await engine.triggerEncounter(a, b)).status, 'started')
+        assert.equal(engine.social.activeChatsFor(1)[0].lines.length, 4)
+        assert.equal(opening.length, 0)
+      } else await engine.updateLlmConfig(config)
       await engine.startRecording()
       const command = phase === 'dream' ? engine.runNightlyDreams()
         : phase === 'encounter' ? engine.triggerEncounter(a, b) : engine.stepTick()

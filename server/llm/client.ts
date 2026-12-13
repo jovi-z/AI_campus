@@ -1,6 +1,7 @@
 import { isIPv4 } from 'node:net'
 import type { OpenAIFunctionTool } from '../../src/events/types'
 import type { LlmConfigStore, LlmProviderConfig } from './config'
+import type { TeamCosts } from './costs'
 import { jsonToolInstructions } from './prompts'
 
 interface WireToolCall {
@@ -140,10 +141,12 @@ function keylessLocal(url: string) {
 export class OpenAiCompatibleClient {
   private readonly semaphore: Semaphore
   private readonly fetchImpl: typeof fetch
+  private readonly costs?: TeamCosts
   private readonly stats = new Map<string, CallStats>()
 
-  constructor(readonly config: LlmConfigStore, { fetchImpl = fetch }: { fetchImpl?: typeof fetch } = {}) {
+  constructor(readonly config: LlmConfigStore, { fetchImpl = fetch, costs }: { fetchImpl?: typeof fetch; costs?: TeamCosts } = {}) {
     this.fetchImpl = fetchImpl
+    this.costs = costs
     this.semaphore = new Semaphore(() => config.maxConcurrency)
   }
 
@@ -165,8 +168,18 @@ export class OpenAiCompatibleClient {
       const start = performance.now()
       let outcome: Outcome = 'failed'
       let httpRequests = 0
+      let finish: ReturnType<TeamCosts['begin']> | undefined
+      let usage: unknown
+      const onSend = () => {
+        // A JSON fallback after a rejected tool request is a second HTTP attempt.
+        finish?.(true, usage)
+        usage = undefined
+        const { id, name, model } = provider
+        finish = this.costs?.begin({ id, name, model }, !!request.retry || httpRequests > 0)
+        httpRequests++
+      }
       try {
-        const reply = await withAbort(signal, () => this.request(provider, request, signal, () => { httpRequests++ }))
+        const reply = await withAbort(signal, () => this.request(provider, request, signal, onSend, value => { usage = value }))
         outcome = 'succeeded'
         return reply
       } catch (error) {
@@ -178,6 +191,7 @@ export class OpenAiCompatibleClient {
         throw new LlmError('network', '暂时无法连接模型服务。')
       } finally {
         const elapsed = Math.round(performance.now() - start)
+        finish?.(outcome !== 'succeeded', usage)
         const key = studentId + ':' + purpose
         const row = this.stats.get(key) ?? { studentId, purpose, calls: 0, succeeded: 0, timeouts: 0,
           failed: 0, cancelled: 0, totalMs: 0, maxMs: 0, httpRequests: 0, retries: 0 }
@@ -192,7 +206,8 @@ export class OpenAiCompatibleClient {
     })
   }
 
-  private async request(provider: LlmProviderConfig, request: CompletionRequest, signal: AbortSignal, onSend: () => void) {
+  private async request(provider: LlmProviderConfig, request: CompletionRequest, signal: AbortSignal,
+    onSend: () => void, onUsage: (usage: unknown) => void) {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`
     const send = (messages: ChatMessage[], tools?: OpenAIFunctionTool[]) => {
@@ -215,7 +230,10 @@ export class OpenAiCompatibleClient {
       await response.body?.cancel()
       throw new LlmError('http', `模型服务返回 HTTP ${response.status}。`, response.status)
     }
-    const reply = readCompletion(parseJson(await response.text()))
+    const body = parseJson(await response.text())
+    // Tokens can be billable even if the assistant's answer cannot be parsed.
+    onUsage(object(body)?.usage)
+    const reply = readCompletion(body)
     // Check decoded tool arguments and JSON as well as assistant text: a proxy can echo credentials.
     if (provider.apiKey) {
       const encoded = JSON.stringify(provider.apiKey)

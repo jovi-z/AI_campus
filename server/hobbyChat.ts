@@ -69,8 +69,8 @@ const followUps: Record<HobbyId, [string, string, string, string]> = {
 }
 
 export function hobbyExchange(s: Student, peer: Student, day: number, tick: number, previous?: DialogueMemory,
-    played?: HobbyId): [string, string, string, string, string] | undefined {
-  if (!previous || s.destination || previous.topic?.startsWith('爱好 · ')) return
+    played?: HobbyId, atDoor = false): [string, string, string, string, string] | undefined {
+  if (!previous || (s.destination && !atDoor) || previous.topic?.startsWith('爱好 · ')) return
   const hobby = hobbyByDorm[s.dorm]
   if (!hobby || !interestsOf(s.persona).includes(hobby)) return
   const seed = day * 13 + tick + s.id.charCodeAt(s.id.length - 1)

@@ -16,6 +16,7 @@ import { activityHandbook } from './handbook/activities'
 import { timetableEntry } from './handbook/timetable'
 import { recordingHandbook } from './handbook/replay'
 import { pauseControls } from './handbook/autoPause'
+import { teamHandbook } from './handbook/team'
 import './sandbox.css'
 
 async function loadJson<T>(url: string): Promise<T> {
@@ -175,6 +176,7 @@ function connectViewer(
   let liveGuideExpanded = true
 
   const team = bridge instanceof WebSocketCampusBridge ? bridge.team : undefined
+  const updateTeam = team && teamHandbook(listeners.signal, team.user)
   function teamStatus(problem?: string) {
     if (!team) return
     const bar = element('team-session')
@@ -182,7 +184,8 @@ function connectViewer(
     bar.classList.toggle('interrupted', !!problem)
     element('guide-title').textContent = problem ? '连接中断' : '校园手册'
     element('team-account').textContent = problem ? '已断开' : team.user
-    element('team-mode').textContent = problem || '共享校园 · 全组同步'
+    element('team-mode').textContent = problem || '共享校园 · 小组协作 ↗'
+    updateTeam?.(live, bridge instanceof ReplayCampusBridge)
   }
   teamStatus()
   const updateHandbook = studentHandbook(listeners.signal, locales)
@@ -227,6 +230,7 @@ function connectViewer(
     element('command-bar').hidden = disconnected
     for (const button of weatherButtons) button.disabled = !!replay || disconnected
     updateRecordings(remote, replay, meta)
+    updateTeam?.(live, !!replay)
     updatePause(remote, meta)
     updateHandbook(replay ?? remote, meta, selected, kernelStudents)
     updateActivities(frame?.activities, meta)
