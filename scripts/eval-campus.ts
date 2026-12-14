@@ -320,7 +320,7 @@ function summarize(runs: SeedRunResult[]) {
   const logs = runs.flatMap(r => r.logs)
   const countLog = (title: string) => logs.filter(l => l.title === title).length
   const fallbackLogs = logs.filter(l =>
-    l.title.includes('回退') || l.title.includes('兜底') || (l.summary?.includes('回退') ?? false)
+    l.source === 'fallback' || Boolean(l.fallback) || l.title.includes('回退') || l.title.includes('兜底')
   ).length
   const goals = runs.flatMap(r => r.goals)
   const appointments = runs.flatMap(r => r.appointments)
@@ -396,41 +396,46 @@ async function runSeed(options: CliOptions, seed: number, llmEnv?: Record<string
   const chats = new Map<string, ActiveChatSession>()
   const firstChatIds = new Set<string>()
   const seenPairs = new Set<string>()
-  const logs = new Set<DecisionEntry[]>()
+  const logs = new Set<DecisionEntry>()
   const goals = new Map<string, StudentGoal>()
   const transfers = new Map<string, TransferRecord>()
   const totalTicks = TICKS_PER_DAY * options.days
 
-  try {
-    for (let step = 0; step < totalTicks; step++) {
-      for (const chat of engine.getSocialState().activeChats) {
-        const pair = [chat.initiatorId, chat.responderId].sort().join('-')
-        if (!seenPairs.has(pair)) firstChatIds.add(chat.id)
-        seenPairs.add(pair)
-        chats.set(chat.id, chat)
-      }
-      for (const student of engine.students) {
-        if (student.decisionLog) logs.add(student.decisionLog)
-        for (const goal of student.goals ?? []) goals.set(goal.id, goal)
-        for (const fact of student.knownFacts ?? []) {
-          if (fact.status === 'heard' && fact.fromId) {
-            transfers.set(`${student.id}/${fact.id}`, {
-              id: fact.id,
-              to: student.id,
-              from: fact.fromId,
-              hops: fact.hops,
-              day: fact.day,
-              tick: fact.tick,
-            })
-          }
+  const collectSnapshot = () => {
+    for (const chat of engine.getSocialState().activeChats) {
+      const pair = [chat.initiatorId, chat.responderId].sort().join('-')
+      if (!seenPairs.has(pair)) firstChatIds.add(chat.id)
+      seenPairs.add(pair)
+      chats.set(chat.id, chat)
+    }
+    for (const student of engine.students) {
+      for (const entry of student.decisionLog ?? []) logs.add(entry)
+      for (const goal of student.goals ?? []) goals.set(goal.id, goal)
+      for (const fact of student.knownFacts ?? []) {
+        if (fact.status === 'heard' && fact.fromId) {
+          transfers.set(`${student.id}/${fact.id}`, {
+            id: fact.id,
+            to: student.id,
+            from: fact.fromId,
+            hops: fact.hops,
+            day: fact.day,
+            tick: fact.tick,
+          })
         }
       }
+    }
+  }
+
+  try {
+    for (let step = 0; step < totalTicks; step++) {
+      collectSnapshot()
       await engine.stepTick()
       if (options.mode === 'llm' && (step + 1) % 12 === 0) {
         const elapsedSec = ((performance.now() - start) / 1000).toFixed(1)
         console.log(`[seed=${seed}] tick ${step + 1}/${totalTicks} (${elapsedSec}s)`)
       }
     }
+    collectSnapshot()
 
     return {
       seed,
@@ -438,7 +443,7 @@ async function runSeed(options: CliOptions, seed: number, llmEnv?: Record<string
       wallMs: Math.round(performance.now() - start),
       chats: [...chats.values()],
       firstChatIds,
-      logs: [...logs].flat(),
+      logs: [...logs],
       goals: [...goals.values()],
       appointments: engine.getSocialState().appointments,
       transfers: [...transfers.values()],

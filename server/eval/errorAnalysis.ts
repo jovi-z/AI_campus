@@ -56,6 +56,7 @@ export interface ErrorAttributionReport {
     modelPlanEntries: number
     rulePlanEntries: number
     fallbackEntries: number
+    totalFallbackEntries: number
     fallbackRate: number | null
     topFallbackReasons: CountItem[]
   }
@@ -148,7 +149,7 @@ function normalizeReason(reason?: string): string {
 
 function detectsSelfIntro(text: string, persona: StudentPersona): { introducedName: boolean; introducedMajor: boolean } {
   const nameIntro = text.includes(persona.name) && /(我叫|我是|名字是|叫我)/.test(text)
-  const majorIntro = text.includes(persona.major) && /(我是|我学|专业|系)/.test(text)
+  const majorIntro = text.includes(persona.major) && /(我是|我学|我读|读|专业|系)/.test(text)
   return { introducedName: nameIntro, introducedMajor: majorIntro }
 }
 
@@ -175,7 +176,8 @@ export function analyzeRunErrors(
   let totalPlanEntries = 0
   let modelPlanEntries = 0
   let rulePlanEntries = 0
-  let fallbackEntries = 0
+  let planFallbackEntries = 0
+  let totalFallbackEntries = 0
 
   let passed = 0
   let attempts = 0
@@ -201,9 +203,10 @@ export function analyzeRunErrors(
       totalPlanEntries++
       if (entry.source === 'model') modelPlanEntries++
       if (entry.source === 'rule') rulePlanEntries++
+      if (isFallback) planFallbackEntries++
     }
     if (isFallback) {
-      fallbackEntries++
+      totalFallbackEntries++
       bump(fallbackReasons, normalizeReason(entry.fallback || entry.reason || entry.title))
     }
 
@@ -342,9 +345,10 @@ export function analyzeRunErrors(
       totalPlanEntries,
       modelPlanEntries,
       rulePlanEntries,
-      fallbackEntries,
-      fallbackRate: ratio(fallbackEntries, totalPlanEntries),
-      topFallbackReasons: topCounts(fallbackReasons, fallbackEntries),
+      fallbackEntries: planFallbackEntries,
+      totalFallbackEntries,
+      fallbackRate: ratio(planFallbackEntries, totalPlanEntries),
+      topFallbackReasons: topCounts(fallbackReasons, totalFallbackEntries),
     },
     socialFunnel: {
       passed,
@@ -416,7 +420,7 @@ export function formatAnalysisMarkdown(
     '',
     '## 1. 规划与回退归因',
     `- 决策日志总条数：${errorReport.totalDecisionEntries}`,
-    `- 日程规划总计：${errorReport.planning.totalPlanEntries}（模型：${errorReport.planning.modelPlanEntries}，规则：${errorReport.planning.rulePlanEntries}，回退/兜底：${errorReport.planning.fallbackEntries}，回退率：${errorReport.planning.fallbackRate ?? 'N/A'}）`,
+    `- 日程规划总计：${errorReport.planning.totalPlanEntries}（模型：${errorReport.planning.modelPlanEntries}，规则：${errorReport.planning.rulePlanEntries}，规划回退：${errorReport.planning.fallbackEntries}，规划回退率：${errorReport.planning.fallbackRate ?? 'N/A'}，全类型回退总计：${errorReport.planning.totalFallbackEntries}）`,
   ]
 
   if (errorReport.planning.topFallbackReasons.length) {

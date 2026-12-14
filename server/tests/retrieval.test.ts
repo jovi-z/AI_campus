@@ -138,4 +138,16 @@ test('selectMemories in hybrid mode recalls goal-relevant memories while preserv
   })
   assert.doesNotMatch(hybridChat.join(''), /私密八卦|第三人|昨日限定拉面/)
   assert.ok(hybridChat.length <= 6)
+
+  // Chinese locale name mapping allows hybrid retrieval to match place-relevant memories without custom query.
+  memory.recordEnvironment(a.id, {
+    day: 2,
+    tick: 12,
+    locale: 'outdoor_plaza_01',
+    eventId: 'idle',
+    summary: '在花房咖啡厅闻到了烘豆香气并看到手冲菜单',
+    details: {},
+  })
+  const cafeHybrid = selectMemories(memory, s, 2, 'indoor_flower_cafe', undefined, 50, { strategy: 'hybrid' })
+  assert.ok(cafeHybrid.some(line => line.includes('花房咖啡厅')))
 })

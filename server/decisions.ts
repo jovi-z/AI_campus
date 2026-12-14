@@ -128,14 +128,30 @@ export interface SelectMemoriesOptions {
   query?: string
 }
 
+const LOCALE_LABELS: Record<string, string> = {
+  indoor_library: '图书馆',
+  indoor_teaching_building: '教学楼',
+  indoor_dining_hall: '食堂',
+  indoor_flower_cafe: '花房咖啡厅',
+  outdoor_sports_field: '运动场 操场',
+  outdoor_plaza_01: '校园广场 中心广场',
+  outdoor_mirror_lake: '镜湖 湖畔',
+  outdoor_road_01: '校园主干道',
+}
+
+function localeQueryLabel(locale: string): string {
+  if (LOCALE_LABELS[locale]) return LOCALE_LABELS[locale]
+  return /^home_\d+$/.test(locale) ? '宿舍' : locale
+}
+
 function buildRetrievalQuery(locale: string, goals: { title: string; locale?: string }[],
     perceptions: { text: string }[], peerDialogues: { topic?: string; summary: string }[], custom?: string): string {
   const parts: string[] = []
   if (custom) parts.push(custom)
-  parts.push(locale)
+  parts.push(localeQueryLabel(locale))
   for (const g of goals) {
     parts.push(g.title)
-    if (g.locale) parts.push(g.locale)
+    if (g.locale) parts.push(localeQueryLabel(g.locale))
   }
   for (const p of perceptions) parts.push(p.text)
   for (const d of peerDialogues) parts.push(d.topic || d.summary)
@@ -154,7 +170,7 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
   // Planning receives the structured goals separately. In a conversation they
   // are private context, never a shareable observation.
   if (peerId) for (const g of goals) {
-    candidates.push({ priority: 1, day, tick: 0, text: '自己的打算（不转述） · ' + g.title, importance: 0.88 })
+    candidates.push({ priority: 1, day, tick: tick ?? 0, text: '自己的打算（不转述） · ' + g.title, importance: 0.88 })
   }
   const recentPerceptions = (s.perceptions ?? []).filter(p =>
     p.day === day && (tick === undefined || (p.tick <= tick && tick - p.tick < 6))
@@ -185,10 +201,11 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
     if (peerId) peerDialogues.push(d)
     for (const id of d.sharedFactIds ?? []) sharedFacts.add(id)
     const subject = peerId ? '与眼前同学的说法（未经核实）' : '交谈自述（未经核实）'
-    // Resolve speakers only for the few records that reach the recall limit.
+    // Resolve speakers only for the few records that reach the recall limit, memoized for hybrid ranking.
+    let cachedText: string | undefined
     candidates.push({ priority: peerId ? 0 : priority(d.locale), day: d.day, tick: d.tick,
       importance: peerId ? 0.92 : 0.68,
-      get text() { return subject + ' · ' + recall(d) } })
+      get text() { return cachedText ??= subject + ' · ' + recall(d) } })
   }
   for (const fact of s.knownFacts ?? []) {
     if (fact.kind === 'activity' && !currentActivity(fact.id, day, tick ?? 0)) continue

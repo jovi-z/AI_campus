@@ -28,6 +28,10 @@ test('analyzeRunErrors aggregates planning fallbacks, negative encounter factors
           day: 1, tick: 60, kind: 'encounter', source: 'rule', title: '婉拒搭话', reason: '刚聊过',
           factors: [{ label: '赶课或赶赴约定', value: -8 }],
         },
+        {
+          day: 1, tick: 62, kind: 'chat', source: 'fallback', title: '尝试搭话', reason: '回复超时',
+          fallback: '对话接口超时，采用本地规则',
+        },
       ],
     },
   ]
@@ -46,8 +50,8 @@ test('analyzeRunErrors aggregates planning fallbacks, negative encounter factors
       appointmentIds: [],
       lines: [
         { speakerId: p1.id, speakerName: p1.name, text: `嗨，${p2.name}，你也是学${p2.major}的吧？`, round: 1, tick: 55 },
-        { speakerId: p2.id, speakerName: p2.name, text: `我叫${p2.name}，你好。`, round: 1, tick: 55 },
-        { speakerId: p1.id, speakerName: p1.name, text: `${p2.name}你好！`, round: 2, tick: 55 },
+        { speakerId: p2.id, speakerName: p2.name, text: `我叫${p2.name}，我读${p2.major}的，你好。`, round: 1, tick: 55 },
+        { speakerId: p1.id, speakerName: p1.name, text: `${p2.name}你好，${p2.major}挺酷的！`, round: 2, tick: 55 },
       ],
     },
   ]
@@ -55,6 +59,7 @@ test('analyzeRunErrors aggregates planning fallbacks, negative encounter factors
   const report = analyzeRunErrors(buckets, dialogues)
   assert.equal(report.planning.totalPlanEntries, 2)
   assert.equal(report.planning.fallbackEntries, 1)
+  assert.equal(report.planning.totalFallbackEntries, 2)
   assert.equal(report.planning.fallbackRate, 0.5)
   assert.equal(report.socialFunnel.passed, 1)
   assert.equal(report.socialFunnel.declined, 1)
