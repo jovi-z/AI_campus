@@ -16,6 +16,8 @@
     "preview": "vite preview",
     "server": "tsx server/index.ts",
     "report:social": "node --import tsx scripts/social-report.ts",
+    "eval:campus": "node --import tsx scripts/eval-campus.ts",
+    "eval:analyze": "node --import tsx scripts/analyze-eval.ts",
     "test:kernel": "node --import tsx --test server/tests/*.test.ts",
     "test": "pnpm test:kernel"
   },

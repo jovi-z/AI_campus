@@ -11,6 +11,7 @@ import { redactText } from './safeText'
 import { isCurrentDish, mealAt } from './worldState'
 import { completedMeal, mealGap } from './meals'
 import { currentActivity } from './environment/calendar'
+import { rankBaseline, rankHybrid, resolveMemoryStrategy, type MemoryCandidate, type MemoryStrategy } from './retrieval/memoryRanker'
 
 // Keep the observer's trace separate from what the student remembers.
 const redactors = new WeakMap<StudentKernelSnapshot, () => string[]>()
@@ -122,46 +123,71 @@ export function personalView(memory: MemoryStore, id: string) {
   return { mask, relationships, dialogues, recall }
 }
 
-/** Fixed priority, newest first within one group. Never feed raw transcripts, third
- * party private conversations, or yesterday's menu back as present-day facts. */
+export interface SelectMemoriesOptions {
+  strategy?: MemoryStrategy
+  query?: string
+}
+
+function buildRetrievalQuery(locale: string, goals: { title: string; locale?: string }[],
+    perceptions: { text: string }[], peerDialogues: { topic?: string; summary: string }[], custom?: string): string {
+  const parts: string[] = []
+  if (custom) parts.push(custom)
+  parts.push(locale)
+  for (const g of goals) {
+    parts.push(g.title)
+    if (g.locale) parts.push(g.locale)
+  }
+  for (const p of perceptions) parts.push(p.text)
+  for (const d of peerDialogues) parts.push(d.topic || d.summary)
+  return parts.join(' ')
+}
+
+/** Fixed priority (baseline) or BM25+recency+importance (hybrid). Never feed raw transcripts,
+ * third party private conversations, or yesterday's menu back as present-day facts. */
 export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, day: number, locale: string,
-    peerId?: string, tick?: number): string[] {
+    peerId?: string, tick?: number, options?: SelectMemoriesOptions): string[] {
   const { mask, dialogues, recall } = personalView(memory, s.id)
   const goals = s.goals?.filter(g => g.status === 'pending' || g.status === 'active') ?? []
-  const candidates: { priority: number; day: number; tick: number; text: string }[] = []
+  const candidates: MemoryCandidate[] = []
   const priority = (place: string, id?: string) => goals.some(g => id && g.factId === id) ? 1
     : place === locale ? 2 : goals.some(g => g.locale === place) ? 3 : 4
   // Planning receives the structured goals separately. In a conversation they
   // are private context, never a shareable observation.
   if (peerId) for (const g of goals) {
-    candidates.push({ priority: 1, day, tick: 0, text: '自己的打算（不转述） · ' + g.title })
+    candidates.push({ priority: 1, day, tick: 0, text: '自己的打算（不转述） · ' + g.title, importance: 0.88 })
   }
+  const recentPerceptions = (s.perceptions ?? []).filter(p =>
+    p.day === day && (tick === undefined || (p.tick <= tick && tick - p.tick < 6))
+  ).slice(-3)
   if (peerId && tick !== undefined) {
     const cue = s.perceptions?.slice().reverse().find(p => (p.sense === 'sight' || p.sense === 'sound') &&
       p.locale === locale && p.day === day && p.tick <= tick && tick - p.tick < 3)
-    if (cue) candidates.push({ priority: 1, day, tick: cue.tick, text: '刚才留意到（不猜详情） · ' + cue.text })
+    if (cue) candidates.push({ priority: 1, day, tick: cue.tick, text: '刚才留意到（不猜详情） · ' + cue.text, importance: 0.86 })
   }
   if (peerId) {
     for (const e of meetingsWith(memory, s.id, peerId, day, tick ?? 144).slice(0, 2)) {
       const when = Math.floor(e.tick / 6) + ':' + String(e.tick % 6 * 10).padStart(2, '0')
-      candidates.push({ priority: -2, day: e.day, tick: e.tick,
+      candidates.push({ priority: -2, day: e.day, tick: e.tick, importance: 1.0,
         text: '与眼前同学的约定结果（' + when + ' 记录）· ' + describeExperience(e) })
     }
     const history = conversationHistory(memory, s.id, peerId, day, tick ?? 144)
     for (const report of history.reports.slice(0, 2)) {
-      candidates.push({ priority: -1, day: report.day, tick: report.tick,
+      candidates.push({ priority: -1, day: report.day, tick: report.tick, importance: 0.98,
         text: (report.corrected ? '交谈中已纠正归属 · ' : '交谈自述 · ') +
           (report.ownerId === s.id ? '我本人' : '对方') + '提及自己的事“' + report.topic + '”，' + report.progress })
     }
   }
   const sharedFacts = new Set<string>()
+  const peerDialogues: { topic?: string; summary: string }[] = []
   for (const d of dialogues) {
     if (d.day > day || d.day === day && tick !== undefined && d.tick > tick) continue
     if (peerId && !d.peerIds.includes(peerId)) continue
+    if (peerId) peerDialogues.push(d)
     for (const id of d.sharedFactIds ?? []) sharedFacts.add(id)
     const subject = peerId ? '与眼前同学的说法（未经核实）' : '交谈自述（未经核实）'
     // Resolve speakers only for the few records that reach the recall limit.
     candidates.push({ priority: peerId ? 0 : priority(d.locale), day: d.day, tick: d.tick,
+      importance: peerId ? 0.92 : 0.68,
       get text() { return subject + ' · ' + recall(d) } })
   }
   for (const fact of s.knownFacts ?? []) {
@@ -172,14 +198,17 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
     if (peerId && fact.locale !== locale && !sharedFacts.has(fact.id) && !goals.some(g => g.factId === fact.id)) continue
     const source = factSource(fact) + (fact.status === 'heard' ? '，未核实' : '')
     const content = fact.content.includes(fact.title) ? fact.content : fact.title + ' · ' + fact.content
-    candidates.push({ priority: peerId && sharedFacts.has(fact.id) ? 1 : priority(fact.locale, fact.id), day: fact.day, tick: fact.tick,
-      text: source + ' · ' + content })
+    const factPriority = peerId && sharedFacts.has(fact.id) ? 1 : priority(fact.locale, fact.id)
+    const statusBonus = fact.status === 'heard' ? -0.1 : 0.08
+    const baseImp = factPriority <= 1 ? 0.85 : factPriority === 2 ? 0.7 : factPriority === 3 ? 0.55 : 0.4
+    candidates.push({ priority: factPriority, day: fact.day, tick: fact.tick,
+      text: source + ' · ' + content, importance: Math.max(0.1, Math.min(1, baseImp + statusBonus)) })
   }
   for (const event of memory.experiences(s.id, day - 1)) {
     if (event.day > day || event.day === day && tick !== undefined && event.tick > tick) continue
     if (event.details.appointmentId) {
       if (!peerId) candidates.push({ priority: event.day === day ? 1 : priority(event.locale), day: event.day,
-        tick: event.tick, text: '约定结果 · ' + describeExperience(event) })
+        tick: event.tick, text: '约定结果 · ' + describeExperience(event), importance: event.day === day ? 0.88 : 0.65 })
       continue
     }
     if (['read_bulletin_board', 'post_campus_bulletin', 'eat_at_canteen', 'dine_together', 'class_attendance',
@@ -191,14 +220,22 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
     // reading direction may differ from the book the student found.
     if (event.eventId === 'study_in_library' && (event.details.book || !event.details.topic && !event.details.searchMiss)) continue
     const text = (visited ? '实际参加 · ' : '执行记录 · ') + describeExperience(event)
-    candidates.push({ priority: visited && sharedFacts.has(String(event.details.activityId)) ? 1 : priority(event.locale),
-      day: event.day, tick: event.tick, text })
+    const evPriority = visited && sharedFacts.has(String(event.details.activityId)) ? 1 : priority(event.locale)
+    candidates.push({ priority: evPriority, day: event.day, tick: event.tick, text,
+      importance: visited ? 0.78 : evPriority <= 2 ? 0.55 : 0.35 })
   }
-  candidates.sort((a, b) => a.priority - b.priority || b.day - a.day || b.tick - a.tick)
+  const strategy = resolveMemoryStrategy(options?.strategy)
+  const ordered = strategy === 'hybrid'
+    ? rankHybrid(candidates, {
+        day,
+        tick,
+        query: buildRetrievalQuery(locale, goals, recentPerceptions, peerDialogues.slice(-2), options?.query),
+      })
+    : rankBaseline(candidates)
   const chosen = new Map<string, string>()
   const dream = peerId ? undefined : memory.lastDream(s.id)
   let shared = 0
-  for (const row of candidates) {
+  for (const row of ordered) {
     if (chosen.size >= (dream ? 5 : 6)) break
     if (row.priority === 0 && shared >= 2) continue
     const key = mask(row.text).replace(/\s+/g, ' ').trim().slice(0, 110)
