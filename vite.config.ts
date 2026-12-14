@@ -11,6 +11,12 @@ export default defineConfig({
         this.emitFile({ type: 'asset', fileName, source: await this.fs.readFile(fileName) })
       }
     },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        return html.replace(/<(script|link)\b([^>]*?)\bcrossorigin(?=(?:\s|>|\/))(?!=)/g, '<$1$2crossorigin="use-credentials"')
+      },
+    },
   }],
   build: {
     license: { fileName: 'THIRD_PARTY_LICENSES.md' },

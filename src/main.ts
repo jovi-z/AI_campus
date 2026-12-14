@@ -21,7 +21,7 @@ import { teamHandbook } from './handbook/team'
 import './sandbox.css'
 
 async function loadJson<T>(url: string): Promise<T> {
-  const response = await fetch(url)
+  const response = await fetch(url, { credentials: 'same-origin' })
   if (!response.ok) throw new Error(url + ' (' + response.status + ')')
   return response.json() as Promise<T>
 }

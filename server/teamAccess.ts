@@ -1,8 +1,50 @@
+import { randomBytes } from 'node:crypto'
 import type { ClientToServerMsg } from '../src/shared/simContracts'
 import type { CampusSimulationEngine } from './engine'
 
 export interface TeamSite { origin: string; socket: string }
 export interface TeamSession { user: string; role: 'owner' }
+
+export const WS_SUBPROTOCOL = 'jinghu-v1'
+const WS_TICKET_TTL_MS = 30_000
+const WS_TICKET_MAX = 256
+
+/** Short-lived, single-use WebSocket tickets issued over authenticated HTTPS POST.
+ * Allows Safari and other browsers that omit HTTP Basic Auth on wss:// upgrades to connect safely. */
+export class WsTicketStore {
+  private readonly tickets = new Map<string, { user: string; until: number }>()
+
+  private prune(now: number) {
+    for (const [token, entry] of this.tickets) {
+      if (now >= entry.until) this.tickets.delete(token)
+    }
+  }
+
+  issue(user: string, now = Date.now()): string {
+    this.prune(now)
+    if (this.tickets.size >= WS_TICKET_MAX) {
+      const oldest = this.tickets.keys().next().value
+      if (oldest) this.tickets.delete(oldest)
+    }
+    const token = randomBytes(24).toString('hex')
+    this.tickets.set(token, { user, until: now + WS_TICKET_TTL_MS })
+    return token
+  }
+
+  consume(protocolHeader: string | string[] | undefined, now = Date.now()): TeamSession | undefined {
+    this.prune(now)
+    if (!protocolHeader || Array.isArray(protocolHeader)) return
+    const parts = protocolHeader.split(',').map(part => part.trim()).filter(Boolean)
+    if (parts.length !== 2 || parts[0] !== WS_SUBPROTOCOL) return
+    const token = parts[1]
+    if (!/^[a-f0-9]{48}$/.test(token)) return
+    const entry = this.tickets.get(token)
+    if (!entry) return
+    this.tickets.delete(token)
+    if (now >= entry.until) return
+    return identity(entry.user)
+  }
+}
 
 /** The only trusted identity source is the authenticating proxy on a private Unix socket.
  * Never turn on header-based authentication on the local development TCP listener. */
@@ -29,9 +71,9 @@ export function teamHttp(site: TeamSite, request: Request): TeamSession | undefi
 }
 
 export function teamSocket(site: TeamSite, path: string | undefined, origin: string | undefined,
-    user: string | string[] | undefined): TeamSession | undefined {
+    user: string | string[] | undefined, protocol?: string | string[], tickets?: WsTicketStore): TeamSession | undefined {
   if (path !== '/ws' || origin !== site.origin || Array.isArray(user)) return
-  return identity(user)
+  return identity(user) ?? tickets?.consume(protocol)
 }
 
 /** Explicit permissions. Model administration returns metadata only. */
@@ -48,7 +90,7 @@ export function teamRoute(method: string, path: string) {
   if (method === 'PUT') return path === '/api/world/auto-pause' || path === '/api/llm/config'
   if (method === 'DELETE' && /^\/api\/llm\/providers\/[^/]+$/.test(path)) return true
   if (method === 'PATCH' || method === 'DELETE') return /^\/api\/recordings\/[^/]+$/.test(path)
-  return method === 'POST' && ['/api/world/reset', '/api/recordings/import'].includes(path)
+  return method === 'POST' && ['/api/ws-ticket', '/api/world/reset', '/api/recordings/import'].includes(path)
 }
 
 export function teamCommand(command: ClientToServerMsg) {

@@ -48,7 +48,7 @@
 
 Nginx 模板为 `jinghu.nginx.in`，占位符 `__HOST__`、`__CERT__`、`__KEY__` 分别替换为 IP、完整证书链路径和私钥路径。证书由现有 Caddy 维护，保留其原站点和验证端口。Nginx 主进程读取原证书，应用无权读取私钥。证书计时器仅负责同步，无法替代签发或续期。
 
-代理必须覆盖所有路由、覆盖客户端的 `X-Campus-User`、移除上游 Basic 凭据、保留 Origin，并只对 `/ws` 允许升级。内核拒绝不匹配的来源及无来源的写操作。开发模式的回环 TCP 服务仅供本机使用。参考 [Nginx WebSocket 代理说明](https://nginx.org/en/docs/http/websocket.html) 和 [OWASP WebSocket 安全指南](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html)。
+代理必须覆盖所有静态与接口路由、在 HTTP 路由上覆盖客户端的 `X-Campus-User`、移除上游 Basic 凭据、保留 Origin，并只对 `/ws` 允许升级。为兼容 Safari 等不会在 `wss://` 升级请求上附带 HTTP Basic 凭据的浏览器，`/ws` 关闭代理侧 Basic 质询并强制清空 `X-Campus-User`，由前端先通过已认证的同源 `POST /api/ws-ticket` 换取 30 秒一次性连接票据，再经 `Sec-WebSocket-Protocol` 子协议完成内核鉴权（票据不入 URL，未通过校验返回 403 而不触发 401 清空浏览器凭据缓存）。内核拒绝不匹配的来源及无来源的写操作。开发模式的回环 TCP 服务仅供本机使用。参考 [Nginx WebSocket 代理说明](https://nginx.org/en/docs/http/websocket.html) 和 [OWASP WebSocket 安全指南](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html)。
 
 ## 日常操作
 

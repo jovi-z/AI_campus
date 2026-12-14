@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CampusSimulationEngine } from '../engine'
 import { handleCampusRequest } from '../index'
-import { TeamBudget, teamCommand, teamSite, teamSocket } from '../teamAccess'
+import { TeamBudget, teamCommand, teamSite, teamSocket, WS_SUBPROTOCOL, WsTicketStore } from '../teamAccess'
 import { campusEndpoint } from '../../src/wsCampusBridge'
 
 const origin = 'https://campus.example.com:8001'
@@ -58,7 +58,41 @@ test('WebSocket upgrade requires the proxy identity and correct origin, commands
   for (let i = 0; i < 25; i++) assert.ok(budget.allow('member01', 0))
   assert.equal(budget.allow('member01', 9999), false)
   assert.ok(budget.allow('owner', 9999))
-  assert.ok(budget.allow('member01', 10_000))
+  assert.equal(budget.allow('member01', 10_000), true)
+})
+
+test('short-lived single-use WebSocket tickets authenticate Safari upgrades without Basic Auth on /ws', async t => {
+  const engine = await start()
+  t.after(() => engine.dispose())
+  const tickets = new WsTicketStore()
+  const call = (method: string, user = 'member02', from: string | null = origin) =>
+    handleCampusRequest(engine, new Request(origin + '/api/ws-ticket', {
+      method, headers: { 'x-campus-user': user, ...(from && { origin: from }) },
+    }), site, undefined, tickets)
+
+  assert.equal((await call('GET')).status, 403)
+  assert.equal((await call('POST', '')).status, 403)
+  assert.equal((await call('POST', 'member02', null)).status, 403)
+  assert.equal((await call('POST', 'member02', 'https://other.example.com')).status, 403)
+
+  const issued = await call('POST', 'member02', origin)
+  assert.equal(issued.status, 200)
+  const { ticket } = await issued.json() as { ticket: string }
+  assert.match(ticket, /^[a-f0-9]{48}$/)
+  assert.equal(engine.team?.log().entries.length ?? 0, 0)
+
+  const proto = `${WS_SUBPROTOCOL}, ${ticket}`
+  // Wrong origin or path must fail without burning the ticket.
+  assert.equal(teamSocket(site, '/ws', 'https://other.example.com', '', proto, tickets), undefined)
+  assert.equal(teamSocket(site, '/ws?x=1', origin, '', proto, tickets), undefined)
+  assert.equal(teamSocket(site, '/ws', origin, '', `other, ${ticket}`, tickets), undefined)
+  // Valid handshake succeeds once and cannot be replayed.
+  assert.deepEqual(teamSocket(site, '/ws', origin, '', proto, tickets), { user: 'member02', role: 'owner' })
+  assert.equal(teamSocket(site, '/ws', origin, '', proto, tickets), undefined)
+
+  // Expired ticket is rejected.
+  const expired = tickets.issue('owner', 1_000)
+  assert.equal(tickets.consume(`${WS_SUBPROTOCOL}, ${expired}`, 31_000), undefined)
 })
 
 test('equal team administrators may set keys, but never read, forward or accidentally overwrite them', async t => {

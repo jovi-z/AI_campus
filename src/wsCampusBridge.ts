@@ -16,6 +16,8 @@ export function campusEndpoint(page: URL) {
   return { url: 'wss://' + page.host + '/ws', shared: true }
 }
 
+const WS_SUBPROTOCOL = 'jinghu-v1'
+
 async function teamSession(): Promise<TeamSession> {
   const response = await fetch('/api/session', {
     credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000),
@@ -26,6 +28,18 @@ async function teamSession(): Promise<TeamSession> {
     throw new Error('共享校园的身份信息无效。')
   }
   return session
+}
+
+async function teamWsTicket(): Promise<string> {
+  const response = await fetch('/api/ws-ticket', {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000),
+  })
+  if (!response.ok) throw new Error('无法获取校园连接票据，请重新载入。')
+  const body = await response.json()
+  if (!body || typeof body.ticket !== 'string' || !body.ticket) {
+    throw new Error('共享校园的连接票据无效。')
+  }
+  return body.ticket
 }
 
 export class WebSocketCampusBridge implements CampusBridge {
@@ -67,7 +81,8 @@ export class WebSocketCampusBridge implements CampusBridge {
   /** A connected socket is usable once it has supplied a full inspector snapshot. */
   static async connect({ url, shared }: ReturnType<typeof campusEndpoint>): Promise<WebSocketCampusBridge> {
     const session = shared ? await teamSession() : undefined
-    const socket = new WebSocket(url)
+    const ticket = shared ? await teamWsTicket() : undefined
+    const socket = ticket ? new WebSocket(url, [WS_SUBPROTOCOL, ticket]) : new WebSocket(url)
     const bridge = new WebSocketCampusBridge(socket, session)
     let timeout: number | undefined
     const aborted = new AbortController()

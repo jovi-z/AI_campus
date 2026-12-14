@@ -23,7 +23,7 @@ server {
     auth_basic "Jinghu Campus";
     auth_basic_user_file /etc/jinghu/accounts;
     access_log off;
-    error_log /var/log/nginx/jinghu-error.log crit;
+    error_log /var/log/nginx/jinghu-error.log error;
     limit_req zone=jinghu_rate burst=80 nodelay;
     limit_req_status 429;
     limit_conn jinghu_clients 40;
@@ -43,7 +43,7 @@ server {
 
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
-    proxy_set_header X-Campus-User $remote_user;
+    proxy_set_header X-Campus-User $jinghu_user;
     proxy_set_header Authorization "";
     proxy_set_header Cookie "";
     proxy_set_header Proxy "";
@@ -53,9 +53,12 @@ server {
     proxy_request_buffering off;
     proxy_buffering off;
 
+    set $jinghu_user $remote_user;
     set $jinghu_connection "";
     set $jinghu_upgrade "";
     location = /ws {
+        auth_basic off;
+        set $jinghu_user "";
         set $jinghu_connection upgrade;
         set $jinghu_upgrade $http_upgrade;
         proxy_pass http://jinghu_kernel;

@@ -7,7 +7,7 @@ import { CampusSimulationEngine } from './engine'
 import { RecordingError } from './recordingStore'
 import { commandAction, httpAction, TeamConflict } from './teamWorkspace'
 import { watchCustomCatalog } from './customCatalog'
-import { containsCredential, TeamBudget, teamCommand, teamHttp, teamRoute, teamSite, teamSocket, type TeamSite } from './teamAccess'
+import { containsCredential, TeamBudget, teamCommand, teamHttp, teamRoute, teamSite, teamSocket, WS_SUBPROTOCOL, WsTicketStore, type TeamSite } from './teamAccess'
 
 function encounterCommand(value: unknown): Extract<ClientToServerMsg, { type: 'trigger_encounter' }> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('偶遇参数必须是对象')
@@ -113,7 +113,7 @@ async function jsonBody(request: Request, maxBytes = 256 * 1024): Promise<unknow
 
 /** The HTTP entry point uses this same router in production and in isolated kernel tests. */
 export async function handleCampusRequest(engine: CampusSimulationEngine, request: Request, site?: TeamSite,
-    budget?: TeamBudget): Promise<Response> {
+    budget?: TeamBudget, wsTickets?: WsTicketStore): Promise<Response> {
   const origin = request.headers.get('origin')
   const headers = new Headers({ 'Cache-Control': 'no-store', 'Vary': 'Origin' })
   const json = (value: unknown, status = 200) => {
@@ -138,6 +138,10 @@ export async function handleCampusRequest(engine: CampusSimulationEngine, reques
     if (!session || !teamRoute(method, path)) return json({ error: '无权访问该接口。' }, 403)
     if (method !== 'GET' && budget && !budget.allow(session.user)) return json({ error: '操作太频繁，请稍后再试。' }, 429)
     if (path === '/api/session') return json({ ...session, modelEnabled: engine.students.some(s => !!engine.config.resolve(s.id)) })
+    if (method === 'POST' && path === '/api/ws-ticket') {
+      if (!wsTickets) return json({ error: '当前模式不支持连接票据。' }, 400)
+      return json({ ticket: wsTickets.issue(session.user) })
+    }
   }
   async function route() {
     if (session && team && path.startsWith('/api/team')) {
@@ -291,6 +295,7 @@ function asRequest(req: IncomingMessage) {
 async function startServer() {
   const site = teamSite(process.env)
   const budget = new TeamBudget()
+  const wsTickets = site ? new WsTicketStore() : undefined
   const port = Number(process.env.PORT ?? 8789)
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT 必须是合法端口号')
   const startTick = process.env.START_TICK === undefined ? undefined : Number(process.env.START_TICK)
@@ -299,7 +304,7 @@ async function startServer() {
   const stopWatchingCatalog = site ? undefined : watchCustomCatalog()
   const http = createServer(async (req, res) => {
     try {
-      const result = await handleCampusRequest(engine, asRequest(req), site, budget)
+      const result = await handleCampusRequest(engine, asRequest(req), site, budget, wsTickets)
       res.writeHead(result.status, Object.fromEntries(result.headers))
       res.end(await result.text())
     } catch {
@@ -308,10 +313,17 @@ async function startServer() {
     }
   })
 
-  const socketSession = (req: IncomingMessage) => site && teamSocket(site, req.url, req.headers.origin, req.headers['x-campus-user'])
+  const verifiedSockets = new WeakMap<IncomingMessage, NonNullable<ReturnType<typeof teamSocket>>>()
   const sockets = new WebSocketServer({ server: http, maxPayload: 16 * 1024,
-    verifyClient: (info: { origin: string; req: IncomingMessage }) =>
-      site ? !!socketSession(info.req) : localViewer(info.origin || null) })
+    handleProtocols: site ? protocols => (protocols.has(WS_SUBPROTOCOL) ? WS_SUBPROTOCOL : false) : undefined,
+    verifyClient: (info: { origin: string; req: IncomingMessage }, done: (res: boolean, code?: number, name?: string) => void) => {
+      if (!site) return done(localViewer(info.origin || null))
+      const session = teamSocket(site, info.req.url, info.req.headers.origin,
+        info.req.headers['x-campus-user'], info.req.headers['sec-websocket-protocol'], wsTickets)
+      if (!session) return done(false, 403, 'Forbidden')
+      verifiedSockets.set(info.req, session)
+      done(true)
+    } })
   const awaitingPong = new WeakSet<WebSocket>()
   const heartbeat = site && setInterval(() => {
     for (const socket of sockets.clients) {
@@ -324,7 +336,7 @@ async function startServer() {
   // Maintenance restarts can leave a paused world untouched when the handbook reconnects.
   let firstViewer = !site && process.env.CAMPUS_START_PAUSED !== '1'
   sockets.on('connection', (socket, req) => {
-    const session = socketSession(req)
+    const session = verifiedSockets.get(req)
     const leave = session && engine.team?.connect(session.user)
     if (session) socket.on('pong', () => awaitingPong.delete(socket))
     function send(message: ServerToClientMsg) {
