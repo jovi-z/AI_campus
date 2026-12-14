@@ -1,0 +1,274 @@
+{
+  "meta": {
+    "tag": "formal-share-high",
+    "mode": "llm",
+    "memoryStrategy": "baseline",
+    "days": 3,
+    "seeds": [
+      1
+    ],
+    "startTick": 45,
+    "generatedAt": "2026-12-14T11:53:15.642Z",
+    "personaOverrides": [
+      {
+        "studentId": "student_04",
+        "patch": {
+          "initiative": 95,
+          "receptivity": 95
+        }
+      }
+    ],
+    "llm": {
+      "baseUrl": "https://api.deepseek.com/v1",
+      "model": "deepseek-chat",
+      "maxConcurrency": 3
+    }
+  },
+  "overall": {
+    "days": 3,
+    "wallSeconds": 358.28,
+    "chats": 16,
+    "chatsPerDay": 5.3333,
+    "openingTypes": 16,
+    "repeatedOpeningRate": 0,
+    "firstChats": 9,
+    "meanFirstLines": 6.1111,
+    "maxFirstLines": 8,
+    "firstInvites": 0,
+    "passed": 7,
+    "attempts": 16,
+    "declined": 0,
+    "refusalRate": 0,
+    "invitations": 0,
+    "appointments": 0,
+    "acceptanceRate": null,
+    "fulfilled": 0,
+    "heardOnce": 6,
+    "heardTwice": 0,
+    "verified": 1,
+    "goals": 28,
+    "completed": 22,
+    "completionRate": 0.7857,
+    "opportunities": 4,
+    "completedOpportunities": 4,
+    "fallbackLogs": 16,
+    "totalUtterances": 117,
+    "meanUtteranceLen": 18.2991,
+    "distinct1": 0.226,
+    "distinct2": 0.7326,
+    "llmCalls": 543,
+    "llmSuccessRate": 0.9797,
+    "llmTimeouts": 0,
+    "llmFailed": 11,
+    "llmRetries": 134,
+    "llmAvgMs": 906,
+    "llmMaxMs": 3675,
+    "llmByPurpose": {
+      "all": {
+        "calls": 543,
+        "succeeded": 532,
+        "timeouts": 0,
+        "failed": 11,
+        "cancelled": 0,
+        "retries": 134,
+        "httpRequests": 543,
+        "avgMs": 906,
+        "maxMs": 3675,
+        "successRate": 0.9797,
+        "retryRate": 0.2468
+      },
+      "plan": {
+        "calls": 390,
+        "succeeded": 389,
+        "timeouts": 0,
+        "failed": 1,
+        "cancelled": 0,
+        "retries": 117,
+        "httpRequests": 390,
+        "avgMs": 973,
+        "maxMs": 3675,
+        "successRate": 0.9974,
+        "retryRate": 0.3
+      },
+      "social": {
+        "calls": 135,
+        "succeeded": 125,
+        "timeouts": 0,
+        "failed": 10,
+        "cancelled": 0,
+        "retries": 17,
+        "httpRequests": 135,
+        "avgMs": 593,
+        "maxMs": 3600,
+        "successRate": 0.9259,
+        "retryRate": 0.1259
+      },
+      "dream": {
+        "calls": 18,
+        "succeeded": 18,
+        "timeouts": 0,
+        "failed": 0,
+        "cancelled": 0,
+        "retries": 0,
+        "httpRequests": 18,
+        "avgMs": 1794,
+        "maxMs": 2821,
+        "successRate": 1,
+        "retryRate": 0
+      }
+    }
+  },
+  "perSeed": [
+    {
+      "seed": 1,
+      "days": 3,
+      "wallSeconds": 358.28,
+      "chats": 16,
+      "chatsPerDay": 5.3333,
+      "openingTypes": 16,
+      "repeatedOpeningRate": 0,
+      "firstChats": 9,
+      "meanFirstLines": 6.1111,
+      "maxFirstLines": 8,
+      "firstInvites": 0,
+      "passed": 7,
+      "attempts": 16,
+      "declined": 0,
+      "refusalRate": 0,
+      "invitations": 0,
+      "appointments": 0,
+      "acceptanceRate": null,
+      "fulfilled": 0,
+      "heardOnce": 6,
+      "heardTwice": 0,
+      "verified": 1,
+      "goals": 28,
+      "completed": 22,
+      "completionRate": 0.7857,
+      "opportunities": 4,
+      "completedOpportunities": 4,
+      "fallbackLogs": 16,
+      "totalUtterances": 117,
+      "meanUtteranceLen": 18.2991,
+      "distinct1": 0.226,
+      "distinct2": 0.7326,
+      "llmCalls": 543,
+      "llmSuccessRate": 0.9797,
+      "llmTimeouts": 0,
+      "llmFailed": 11,
+      "llmRetries": 134,
+      "llmAvgMs": 906,
+      "llmMaxMs": 3675,
+      "llmByPurpose": {
+        "all": {
+          "calls": 543,
+          "succeeded": 532,
+          "timeouts": 0,
+          "failed": 11,
+          "cancelled": 0,
+          "retries": 134,
+          "httpRequests": 543,
+          "avgMs": 906,
+          "maxMs": 3675,
+          "successRate": 0.9797,
+          "retryRate": 0.2468
+        },
+        "plan": {
+          "calls": 390,
+          "succeeded": 389,
+          "timeouts": 0,
+          "failed": 1,
+          "cancelled": 0,
+          "retries": 117,
+          "httpRequests": 390,
+          "avgMs": 973,
+          "maxMs": 3675,
+          "successRate": 0.9974,
+          "retryRate": 0.3
+        },
+        "social": {
+          "calls": 135,
+          "succeeded": 125,
+          "timeouts": 0,
+          "failed": 10,
+          "cancelled": 0,
+          "retries": 17,
+          "httpRequests": 135,
+          "avgMs": 593,
+          "maxMs": 3600,
+          "successRate": 0.9259,
+          "retryRate": 0.1259
+        },
+        "dream": {
+          "calls": 18,
+          "succeeded": 18,
+          "timeouts": 0,
+          "failed": 0,
+          "cancelled": 0,
+          "retries": 0,
+          "httpRequests": 18,
+          "avgMs": 1794,
+          "maxMs": 2821,
+          "successRate": 1,
+          "retryRate": 0
+        }
+      }
+    }
+  ],
+  "transfers": [
+    {
+      "seed": 1,
+      "id": "dish:1:breakfast:茶叶蛋",
+      "to": "student_04",
+      "from": "student_05",
+      "hops": 1,
+      "day": 1,
+      "tick": 48
+    },
+    {
+      "seed": 1,
+      "id": "course:1:seminar-4",
+      "to": "student_02",
+      "from": "student_04",
+      "hops": 1,
+      "day": 1,
+      "tick": 92
+    },
+    {
+      "seed": 1,
+      "id": "dish:1:dinner:小馄饨",
+      "to": "student_04",
+      "from": "student_02",
+      "hops": 1,
+      "day": 1,
+      "tick": 106
+    },
+    {
+      "seed": 1,
+      "id": "course:2:major-3-1",
+      "to": "student_06",
+      "from": "student_03",
+      "hops": 1,
+      "day": 2,
+      "tick": 59
+    },
+    {
+      "seed": 1,
+      "id": "course:2:major-6-1",
+      "to": "student_03",
+      "from": "student_06",
+      "hops": 1,
+      "day": 2,
+      "tick": 60
+    },
+    {
+      "seed": 1,
+      "id": "book:现代诗选与赏读",
+      "to": "student_04",
+      "from": "student_05",
+      "hops": 1,
+      "day": 2,
+      "tick": 88
+    }
+  ]
+}

@@ -1,0 +1,215 @@
+{
+  "totalDecisionEntries": 611,
+  "byKind": [
+    {
+      "label": "plan",
+      "count": 270,
+      "ratio": 0.4419
+    },
+    {
+      "label": "information",
+      "count": 121,
+      "ratio": 0.198
+    },
+    {
+      "label": "perception",
+      "count": 65,
+      "ratio": 0.1064
+    },
+    {
+      "label": "goal",
+      "count": 63,
+      "ratio": 0.1031
+    },
+    {
+      "label": "chat",
+      "count": 45,
+      "ratio": 0.0736
+    },
+    {
+      "label": "encounter",
+      "count": 45,
+      "ratio": 0.0736
+    },
+    {
+      "label": "invitation",
+      "count": 2,
+      "ratio": 0.0033
+    }
+  ],
+  "bySource": [
+    {
+      "label": "rule",
+      "count": 296,
+      "ratio": 0.4845
+    },
+    {
+      "label": "model",
+      "count": 287,
+      "ratio": 0.4697
+    },
+    {
+      "label": "fallback",
+      "count": 28,
+      "ratio": 0.0458
+    }
+  ],
+  "planning": {
+    "totalPlanEntries": 270,
+    "modelPlanEntries": 234,
+    "rulePlanEntries": 21,
+    "fallbackEntries": 15,
+    "totalFallbackEntries": 28,
+    "fallbackRate": 0.0556,
+    "topFallbackReasons": [
+      {
+        "label": "规划器未提供可执行安排，已由本地规则补足。",
+        "count": 14,
+        "ratio": 0.5
+      },
+      {
+        "label": "道别",
+        "count": 8,
+        "ratio": 0.2857
+      },
+      {
+        "label": "本次聊天不再提议，继续回应原话题",
+        "count": 2,
+        "ratio": 0.0714
+      },
+      {
+        "label": "搭话未开始，按原有安排补足这段空档。",
+        "count": 1,
+        "ratio": 0.0357
+      },
+      {
+        "label": "普通回复不能直接约定活动，重试后仍有问题，普通回复不能直接约定活动，采用本地规则",
+        "count": 1,
+        "ratio": 0.0357
+      },
+      {
+        "label": "普通回复不是单句短台词，重试后仍有问题，普通回复不能直接约定活动，采用本地规则",
+        "count": 1,
+        "ratio": 0.0357
+      },
+      {
+        "label": "台词超过字数限制，重试后仍有问题，普通回复不能直接约定活动，采用本地规则",
+        "count": 1,
+        "ratio": 0.0357
+      }
+    ]
+  },
+  "socialFunnel": {
+    "passed": 14,
+    "attempts": 15,
+    "declined": 1,
+    "invitations": 0,
+    "acceptedInvitations": 0,
+    "declinedInvitations": 0,
+    "topPassReasons": [
+      {
+        "label": "在教学楼遇见沈若宁，赶课或赶赴约定。",
+        "count": 2,
+        "ratio": 0.1429
+      },
+      {
+        "label": "在教学楼遇见许清禾，赶课或赶赴约定。",
+        "count": 2,
+        "ratio": 0.1429
+      },
+      {
+        "label": "在图书馆遇见林知遥，图书馆宜安静。",
+        "count": 2,
+        "ratio": 0.1429
+      },
+      {
+        "label": "在图书馆遇见沈若宁，图书馆宜安静。",
+        "count": 2,
+        "ratio": 0.1429
+      },
+      {
+        "label": "在图书馆遇见许清禾，图书馆宜安静。",
+        "count": 2,
+        "ratio": 0.1429
+      },
+      {
+        "label": "在教学楼遇见周明远，不习惯主动开口。",
+        "count": 1,
+        "ratio": 0.0714
+      },
+      {
+        "label": "在林荫大道遇见周明远，不习惯主动开口。",
+        "count": 1,
+        "ratio": 0.0714
+      },
+      {
+        "label": "在图书馆遇见陈子谦，图书馆宜安静。",
+        "count": 1,
+        "ratio": 0.0714
+      },
+      {
+        "label": "在图书馆遇见沈若宁，这两小时聊得不少，想安静一会儿。",
+        "count": 1,
+        "ratio": 0.0714
+      }
+    ],
+    "topDeclineReasons": [
+      {
+        "label": "在教学楼遇见周明远，赶课或赶赴约定。",
+        "count": 1,
+        "ratio": 1
+      }
+    ],
+    "topNegativeFactors": [
+      {
+        "label": "赶课或赶赴约定",
+        "count": 9,
+        "totalPenalty": -162,
+        "avgPenalty": -18
+      },
+      {
+        "label": "图书馆宜安静",
+        "count": 8,
+        "totalPenalty": -120,
+        "avgPenalty": -15
+      },
+      {
+        "label": "主动倾向",
+        "count": 11,
+        "totalPenalty": -82,
+        "avgPenalty": -7.4545
+      },
+      {
+        "label": "近两小时的交谈",
+        "count": 2,
+        "totalPenalty": -36,
+        "avgPenalty": -18
+      },
+      {
+        "label": "想先歇一会儿",
+        "count": 6,
+        "totalPenalty": -26,
+        "avgPenalty": -4.3333
+      },
+      {
+        "label": "场合",
+        "count": 1,
+        "totalPenalty": -5,
+        "avgPenalty": -5
+      }
+    ]
+  },
+  "goals": {
+    "created": 25,
+    "completed": 19,
+    "expiredOrUnfinished": 0,
+    "topUnfinishedReasons": []
+  },
+  "dialogueChecks": {
+    "totalDialogues": 14,
+    "firstChats": 7,
+    "violationCount": 0,
+    "violationsByType": [],
+    "violations": []
+  }
+}

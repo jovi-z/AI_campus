@@ -1,0 +1,3 @@
+scope,tag,mode,memoryStrategy,days,wallSeconds,chats,chatsPerDay,openingTypes,repeatedOpeningRate,firstChats,meanFirstLines,maxFirstLines,firstInvites,attempts,declined,refusalRate,invitations,appointments,acceptanceRate,fulfilled,heardOnce,heardTwice,verified,goals,completed,completionRate,fallbackLogs,totalUtterances,meanUtteranceLen,distinct1,distinct2,llmCalls,llmSuccessRate,llmTimeouts,llmFailed,llmRetries,llmAvgMs,llmMaxMs
+overall,formal-v1,llm,hybrid,3,378.82,16,5.3333,16,0,8,6.125,8,0,18,2,0.1111,2,2,1,2,4,0,0,25,19,0.76,28,117,18.0427,0.2387,0.7337,544,0.9779,0,12,138,930,5474
+seed_1,formal-v1,llm,hybrid,3,378.82,16,5.3333,16,0,8,6.125,8,0,18,2,0.1111,2,2,1,2,4,0,0,25,19,0.76,28,117,18.0427,0.2387,0.7337,544,0.9779,0,12,138,930,5474

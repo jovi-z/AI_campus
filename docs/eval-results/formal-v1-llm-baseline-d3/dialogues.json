@@ -1,0 +1,963 @@
+[
+  {
+    "seed": 1,
+    "id": "50a6ef1e-da1d-4713-b4d7-930f064ac7bc",
+    "day": 1,
+    "tick": 48,
+    "locale": "indoor_dining_hall",
+    "initiatorId": "student_06",
+    "responderId": "student_03",
+    "isFirstChat": true,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "早，刚吃完青菜面，准备去跑两圈。",
+        "round": 1,
+        "tick": 48
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "刚吃完包子豆浆，湖边挺适合走走",
+        "round": 1,
+        "tick": 48
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "湖边我也常跑，你平时都走哪一段？",
+        "round": 2,
+        "tick": 48
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "常走东边那段，石头多，我蹲着看不碍事",
+        "round": 2,
+        "tick": 48
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "你蹲那儿看，是瞅水鸟还是看石头缝里的小东西？",
+        "round": 3,
+        "tick": 49
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "看石头缝里的小东西，青苔和刚冒头的小草芽",
+        "round": 3,
+        "tick": 49
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "那我跑步时留意点，不踩石头缝里的草芽。",
+        "round": 4,
+        "tick": 49
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "好，那几丛小草芽就拜托你了。",
+        "round": 4,
+        "tick": 49
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "57c259e5-d5bb-4548-a2b7-4ae0d4c6850e",
+    "day": 1,
+    "tick": 60,
+    "locale": "indoor_teaching_building",
+    "initiatorId": "student_04",
+    "responderId": "student_01",
+    "isFirstChat": true,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "刚下课，那“观察和推测分开写”你觉得好落实吗？",
+        "round": 1,
+        "tick": 60
+      },
+      {
+        "speakerId": "student_01",
+        "speakerName": "林知遥",
+        "text": "不太好落实，我一写就容易把猜的当看到的。",
+        "round": 1,
+        "tick": 60
+      },
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "我也有这毛病，看到有人站着就猜在等人。",
+        "round": 2,
+        "tick": 60
+      },
+      {
+        "speakerId": "student_01",
+        "speakerName": "林知遥",
+        "text": "我记的时候会把感觉先划掉，留下能指给你看的东西。",
+        "round": 2,
+        "tick": 60
+      },
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "那你这招挺实在，划掉之后本子上还剩什么？",
+        "round": 3,
+        "tick": 61
+      },
+      {
+        "speakerId": "student_01",
+        "speakerName": "林知遥",
+        "text": "剩些光落在地上的样子、窗框影子往哪偏。",
+        "round": 3,
+        "tick": 61
+      },
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "那我也试试先划掉猜的那部分。",
+        "round": 4,
+        "tick": 61
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "28fa622b-a159-4c78-8357-d9677b8cde28",
+    "day": 1,
+    "tick": 86,
+    "locale": "indoor_teaching_building",
+    "initiatorId": "student_03",
+    "responderId": "student_01",
+    "isFirstChat": true,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "刚从植物形态学教室出来，你这也是刚下课吧？",
+        "round": 1,
+        "tick": 86
+      },
+      {
+        "speakerId": "student_01",
+        "speakerName": "林知遥",
+        "text": "嗯，刚下建筑设计基础，有点饿。",
+        "round": 1,
+        "tick": 86
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "建筑设计也挺费神，中午没吃饱吗？",
+        "round": 2,
+        "tick": 86
+      },
+      {
+        "speakerId": "student_01",
+        "speakerName": "林知遥",
+        "text": "吃了菌菇米线，就是不太顶饿。",
+        "round": 2,
+        "tick": 86,
+        "factId": "dish:1:lunch:菌菇米线"
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "米线汤多，怪不得撑不住。设计课是不是挺耗神？",
+        "round": 3,
+        "tick": 87
+      },
+      {
+        "speakerId": "student_01",
+        "speakerName": "林知遥",
+        "text": "嗯，讲的是图书馆窗洞的采光剖面，记起来有点耗神。",
+        "round": 3,
+        "tick": 87
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "窗洞采光听着就费脑子，先去吃点东西吧。",
+        "round": 4,
+        "tick": 87
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "2cb8a8ee-c5ab-49b0-ac47-782d9b71ba1f",
+    "day": 1,
+    "tick": 100,
+    "locale": "indoor_dining_hall",
+    "initiatorId": "student_04",
+    "responderId": "student_02",
+    "isFirstChat": true,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "晚饭刚吃完了，这食堂人多得很。同学你是来吃饭的？",
+        "round": 1,
+        "tick": 100
+      },
+      {
+        "speakerId": "student_02",
+        "speakerName": "陈子谦",
+        "text": "吃过了，刚吃完小馄饨。人确实多，你那边还挤吗？",
+        "round": 1,
+        "tick": 100
+      },
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "我不太饿，也就没等位置，坐下时还不挤。对了，馄饨味道咋样？",
+        "round": 2,
+        "tick": 100
+      },
+      {
+        "speakerId": "student_02",
+        "speakerName": "陈子谦",
+        "text": "味道还行，汤挺鲜。那个窗口我倒没留意。",
+        "round": 2,
+        "tick": 100
+      },
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "我也吃了小馄饨，汤确实鲜",
+        "round": 3,
+        "tick": 101
+      },
+      {
+        "speakerId": "student_02",
+        "speakerName": "陈子谦",
+        "text": "是一样的吧，同一个窗口。你这会儿还有事？",
+        "round": 3,
+        "tick": 101
+      },
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "那我也刚吃完，没别的事，坐这儿歇会儿。",
+        "round": 4,
+        "tick": 101
+      },
+      {
+        "speakerId": "student_02",
+        "speakerName": "陈子谦",
+        "text": "那我先走了，回宿舍歇会儿。",
+        "round": 4,
+        "tick": 101
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "e5a11aeb-7a91-422f-a03e-4e998afd94e9",
+    "day": 1,
+    "tick": 105,
+    "locale": "indoor_dining_hall",
+    "initiatorId": "student_04",
+    "responderId": "student_06",
+    "isFirstChat": true,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "这个点人好多，你排哪个窗口？",
+        "round": 1,
+        "tick": 105
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "吃过小馄饨了，刚端出来，那窗口不挤。",
+        "round": 1,
+        "tick": 105
+      },
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "巧了，我16:40也吃的小馄饨，刚练完体能就来食堂了。",
+        "round": 2,
+        "tick": 105
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "练完体能，晚上还练吗？",
+        "round": 2,
+        "tick": 105
+      },
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "晚上不练了，下午练完胳膊还发酸，回来歇歇。",
+        "round": 3,
+        "tick": 106
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "练完酸的别硬拉，回去好好歇歇。",
+        "round": 3,
+        "tick": 106
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "c2631f0e-5741-41f8-a0f2-5cb3acfeb769",
+    "day": 2,
+    "tick": 45,
+    "locale": "indoor_dining_hall",
+    "initiatorId": "student_03",
+    "responderId": "student_06",
+    "isFirstChat": false,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "早，昨天那两圈跑得怎么样？",
+        "round": 1,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "跑得挺顺，湖边那圈路好走。你今早也来了？",
+        "round": 1,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "早，刚喝完粥。跑完又绕了趟湖边？",
+        "round": 2,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "石头缝那点小草芽还在吗？",
+        "round": 2,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "还在呢，今早我经过时又看见冒头了。",
+        "round": 3,
+        "tick": 46
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "那草芽挺能撑的。今早湖边跑着舒服吗？",
+        "round": 3,
+        "tick": 46
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "早，湖边今早有点凉，跑着挺舒服的。",
+        "round": 4,
+        "tick": 46
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "回头见。",
+        "round": 4,
+        "tick": 46
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "087b3bf6-e5de-4d8f-9f1a-13bf7d7c83dc",
+    "day": 2,
+    "tick": 59,
+    "locale": "indoor_teaching_building",
+    "initiatorId": "student_03",
+    "responderId": "student_06",
+    "isFirstChat": false,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "早，你也刚下课？我这边是细胞生物学。",
+        "round": 1,
+        "tick": 59
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "早，刚下《水污染控制》，正记湖水富营养化的指标。",
+        "round": 1,
+        "tick": 59
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "我们刚记显微镜下的叶绿体，你们测哪些指标？",
+        "round": 2,
+        "tick": 59
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "主要看总氮总磷和叶绿素a，你们显微镜课上看得清楚吗？",
+        "round": 2,
+        "tick": 59
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "清楚，叶绿体的结构能认出来，就是找样品费了点劲。",
+        "round": 3,
+        "tick": 60
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "镜检找样品是真费劲，你们看固定切片还是现制？",
+        "round": 3,
+        "tick": 60
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "现制的，切片找得快但挑得费劲。",
+        "round": 4,
+        "tick": 60
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "现制的最考验手上功夫，盖片那下容易起气泡吧？",
+        "round": 4,
+        "tick": 60
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "对，盖片那下气泡太闹心了，我慢慢放就好些。",
+        "round": 5,
+        "tick": 61
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "慢点放确实稳，气泡一少，后面找结构省事多了。",
+        "round": 5,
+        "tick": 61
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "嗯，气泡一少，找叶绿体确实顺手多了。",
+        "round": 6,
+        "tick": 61
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "那你先去忙，改天再聊。",
+        "round": 6,
+        "tick": 61
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "48f1ddc6-2b8a-4c0b-86ab-4c6004dd50d5",
+    "day": 2,
+    "tick": 102,
+    "locale": "indoor_dining_hall",
+    "initiatorId": "student_06",
+    "responderId": "student_03",
+    "isFirstChat": false,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "刚吃完？我跑完那圈再来喝汤，值了。",
+        "round": 1,
+        "tick": 102
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "我也刚吃过，玉米浓汤，趁热喝挺舒服。",
+        "round": 1,
+        "tick": 102
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "玉米浓汤这天气合适。下午跑完那一圈，正好。",
+        "round": 2,
+        "tick": 102
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "跑完再来碗热的确实合适。你是跑完直接过来，还是先回去歇会儿？",
+        "round": 2,
+        "tick": 102
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "跑完先绕去操场边拉了拉伸，再过来喝汤。",
+        "round": 3,
+        "tick": 103
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "拉伸完再来喝汤，难怪不急不忙的。",
+        "round": 3,
+        "tick": 103
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "对，不急。你那本子后来写着呢？",
+        "round": 4,
+        "tick": 103
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "写着呢，下午记了句要标材料来源。",
+        "round": 4,
+        "tick": 103
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "顺手记的，后面就不会糊涂。",
+        "round": 5,
+        "tick": 104
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "回头见。",
+        "round": 5,
+        "tick": 104
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "6e6f22bc-05cd-411d-af65-6446540c2adc",
+    "day": 3,
+    "tick": 45,
+    "locale": "indoor_dining_hall",
+    "initiatorId": "student_03",
+    "responderId": "student_06",
+    "isFirstChat": false,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "早，今天吃完面了，你那本子记到哪了？",
+        "round": 1,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "嗯，写到湖边的几个采样点了，正想串进我跑步的路线里。",
+        "round": 1,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "湖边那几个点，你都跑到了吗？",
+        "round": 2,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "跑到了，东岸北岸都绕到了，西边那个还没补上。",
+        "round": 2,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "那西边那段今天就补上？我早饭吃完打算绕湖一圈。",
+        "round": 3,
+        "tick": 46
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "我吃的是青菜汤面。",
+        "round": 3,
+        "tick": 46
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "那西边那段，我也顺路去看看吧。",
+        "round": 4,
+        "tick": 46
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "回头见。",
+        "round": 4,
+        "tick": 46
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "245690ff-62a3-469a-927a-935bf30c74af",
+    "day": 3,
+    "tick": 66,
+    "locale": "indoor_dining_hall",
+    "initiatorId": "student_06",
+    "responderId": "student_02",
+    "isFirstChat": true,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "刚下课就来食堂，你吃的什么？",
+        "round": 1,
+        "tick": 66
+      },
+      {
+        "speakerId": "student_02",
+        "speakerName": "陈子谦",
+        "text": "菌菇米线，刚上的课听得我有点懵。",
+        "round": 1,
+        "tick": 66
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "同款，我也刚吃了米线。哪块没听懂？",
+        "round": 2,
+        "tick": 66
+      },
+      {
+        "speakerId": "student_02",
+        "speakerName": "陈子谦",
+        "text": "嗯，抽样误差那块没听清。",
+        "round": 2,
+        "tick": 66
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "我也记了这句，抽样误差跟异常数据。",
+        "round": 3,
+        "tick": 67
+      },
+      {
+        "speakerId": "student_02",
+        "speakerName": "陈子谦",
+        "text": "那你记的是老师原话，还是自己理解后写的？",
+        "round": 3,
+        "tick": 67
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "基本是原话，我记笔记就照抄关键词。",
+        "round": 4,
+        "tick": 67
+      },
+      {
+        "speakerId": "student_02",
+        "speakerName": "陈子谦",
+        "text": "照抄也算记一半，回头再补自己那半。",
+        "round": 4,
+        "tick": 67
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "db660aed-158b-4cce-9129-181d29173eb4",
+    "day": 3,
+    "tick": 68,
+    "locale": "indoor_dining_hall",
+    "initiatorId": "student_05",
+    "responderId": "student_01",
+    "isFirstChat": true,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_05",
+        "speakerName": "许清禾",
+        "text": "刚下课，这儿的菌菇米线还不错。",
+        "round": 1,
+        "tick": 68
+      },
+      {
+        "speakerId": "student_01",
+        "speakerName": "林知遥",
+        "text": "嗯，我也刚吃完这碗，汤挺鲜的。",
+        "round": 1,
+        "tick": 68
+      },
+      {
+        "speakerId": "student_05",
+        "speakerName": "许清禾",
+        "text": "那你是听施老师那节课来的吧？",
+        "round": 2,
+        "tick": 68
+      },
+      {
+        "speakerId": "student_01",
+        "speakerName": "林知遥",
+        "text": "嗯，刚上完。老师那句“图文对应”我记了半页。",
+        "round": 2,
+        "tick": 68
+      },
+      {
+        "speakerId": "student_05",
+        "speakerName": "许清禾",
+        "text": "我也是，那半页估计得回去慢慢想。",
+        "round": 3,
+        "tick": 69
+      },
+      {
+        "speakerId": "student_01",
+        "speakerName": "林知遥",
+        "text": "我拿课上那张看窗边的人，光就分层了。",
+        "round": 3,
+        "tick": 69
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "8fd6854e-7580-46cb-a48a-2d3a164d6e71",
+    "day": 3,
+    "tick": 86,
+    "locale": "indoor_teaching_building",
+    "initiatorId": "student_06",
+    "responderId": "student_03",
+    "isFirstChat": false,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "刚下课？我这节记了水样保存条件。",
+        "round": 1,
+        "tick": 86
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "嗯，刚上完植物分类学，你那是哪门课？",
+        "round": 1,
+        "tick": 86
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "环境化学，陆林老师，讲了水样采集和保存条件。",
+        "round": 2,
+        "tick": 86,
+        "factId": "course:3:major-6-2"
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "水样保存是不是也得防光、控温？听起来挺多细节的。",
+        "round": 2,
+        "tick": 86
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "对，避光、控温、尽快送到实验室。植物分类学今天认了哪些？",
+        "round": 3,
+        "tick": 87
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "何林老师讲的，重点是用叶脉和芽序做检索表。",
+        "round": 3,
+        "tick": 87
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "叶脉检索表我还没自己试过，好认吗？",
+        "round": 4,
+        "tick": 87
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "芽序还挺好认，叶脉得对着光看，我手头只有几张压好的。",
+        "round": 4,
+        "tick": 87
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "叶脉也难分清的话，压好的还能不能补？",
+        "round": 5,
+        "tick": 88
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "嗯，压好的还能对着光看，难的是新芽得补。",
+        "round": 5,
+        "tick": 88
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "新芽打算去哪补？湖边我有几处采样点。",
+        "round": 6,
+        "tick": 88
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "湖边你记了哪几个点？西边那段我今天想补。",
+        "round": 6,
+        "tick": 88
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "那我先走啦。",
+        "round": 7,
+        "tick": 89
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "8e795f18-943f-4676-840c-66171e312b89",
+    "day": 3,
+    "tick": 106,
+    "locale": "outdoor_sports_field",
+    "initiatorId": "student_04",
+    "responderId": "student_06",
+    "isFirstChat": false,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "跑道刚跑完，你这场地也有事？",
+        "round": 1,
+        "tick": 106
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "没事，刚慢跑完歇脚。你也在跑？",
+        "round": 1,
+        "tick": 106
+      },
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "顺着道跑的？我跑的时候人不少。",
+        "round": 2,
+        "tick": 106
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "嗯，顺着跑，人多我就放慢点。",
+        "round": 2,
+        "tick": 106
+      },
+      {
+        "speakerId": "student_04",
+        "speakerName": "周明远",
+        "text": "人多时跟着节奏放慢也挺好，不至于累着。",
+        "round": 3,
+        "tick": 107
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "嗯，跟着慢慢晃，跑完也没觉得多累。",
+        "round": 3,
+        "tick": 107
+      }
+    ]
+  },
+  {
+    "seed": 1,
+    "id": "3d8108c9-0397-4f05-afe1-955c2519d1eb",
+    "day": 4,
+    "tick": 45,
+    "locale": "indoor_dining_hall",
+    "initiatorId": "student_06",
+    "responderId": "student_03",
+    "isFirstChat": false,
+    "appointmentIds": [],
+    "lines": [
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "早，植物分类学那本压好的标本后来对着光看完了没？",
+        "round": 1,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "看完了，对着光叶脉清楚，跟你说的那样。你湖边那个点补上了吗？",
+        "round": 1,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_06",
+        "speakerName": "陆嘉树",
+        "text": "西边那段还没补，今天找空去顺一趟。",
+        "round": 2,
+        "tick": 45
+      },
+      {
+        "speakerId": "student_03",
+        "speakerName": "沈若宁",
+        "text": "白天你有空的话，我陪你走西边那段。",
+        "round": 2,
+        "tick": 45
+      }
+    ]
+  }
+]

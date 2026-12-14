@@ -1,0 +1,180 @@
+{
+  "totalDecisionEntries": 672,
+  "byKind": [
+    {
+      "label": "plan",
+      "count": 297,
+      "ratio": 0.442
+    },
+    {
+      "label": "information",
+      "count": 136,
+      "ratio": 0.2024
+    },
+    {
+      "label": "perception",
+      "count": 76,
+      "ratio": 0.1131
+    },
+    {
+      "label": "goal",
+      "count": 73,
+      "ratio": 0.1086
+    },
+    {
+      "label": "chat",
+      "count": 49,
+      "ratio": 0.0729
+    },
+    {
+      "label": "encounter",
+      "count": 39,
+      "ratio": 0.058
+    },
+    {
+      "label": "invitation",
+      "count": 2,
+      "ratio": 0.003
+    }
+  ],
+  "bySource": [
+    {
+      "label": "model",
+      "count": 328,
+      "ratio": 0.4881
+    },
+    {
+      "label": "rule",
+      "count": 328,
+      "ratio": 0.4881
+    },
+    {
+      "label": "fallback",
+      "count": 16,
+      "ratio": 0.0238
+    }
+  ],
+  "planning": {
+    "totalPlanEntries": 297,
+    "modelPlanEntries": 262,
+    "rulePlanEntries": 24,
+    "fallbackEntries": 11,
+    "totalFallbackEntries": 16,
+    "fallbackRate": 0.037,
+    "topFallbackReasons": [
+      {
+        "label": "规划器未提供可执行安排，已由本地规则补足。",
+        "count": 11,
+        "ratio": 0.6875
+      },
+      {
+        "label": "本次聊天不再提议，继续回应原话题",
+        "count": 2,
+        "ratio": 0.125
+      },
+      {
+        "label": "道别",
+        "count": 2,
+        "ratio": 0.125
+      },
+      {
+        "label": "菜品与本人用餐记录不符，请按实际结果回答，重试后仍有问题，菜品与本人用餐记录不符，请按实际结果回…",
+        "count": 1,
+        "ratio": 0.0625
+      }
+    ]
+  },
+  "socialFunnel": {
+    "passed": 7,
+    "attempts": 16,
+    "declined": 0,
+    "invitations": 0,
+    "acceptedInvitations": 0,
+    "declinedInvitations": 0,
+    "topPassReasons": [
+      {
+        "label": "在图书馆遇见林知遥，图书馆宜安静。",
+        "count": 3,
+        "ratio": 0.4286
+      },
+      {
+        "label": "在教学楼遇见林知遥，赶课或赶赴约定。",
+        "count": 1,
+        "ratio": 0.1429
+      },
+      {
+        "label": "在教学楼遇见周明远，赶课或赶赴约定。",
+        "count": 1,
+        "ratio": 0.1429
+      },
+      {
+        "label": "在林荫大道遇见许清禾，此刻选择继续自己的安排。",
+        "count": 1,
+        "ratio": 0.1429
+      },
+      {
+        "label": "在图书馆遇见周明远，图书馆宜安静。",
+        "count": 1,
+        "ratio": 0.1429
+      }
+    ],
+    "topDeclineReasons": [],
+    "topNegativeFactors": [
+      {
+        "label": "赶课或赶赴约定",
+        "count": 5,
+        "totalPenalty": -108,
+        "avgPenalty": -21.6
+      },
+      {
+        "label": "图书馆宜安静",
+        "count": 6,
+        "totalPenalty": -90,
+        "avgPenalty": -15
+      },
+      {
+        "label": "想先歇一会儿",
+        "count": 10,
+        "totalPenalty": -75,
+        "avgPenalty": -7.5
+      },
+      {
+        "label": "近两小时的交谈",
+        "count": 5,
+        "totalPenalty": -57,
+        "avgPenalty": -11.4
+      },
+      {
+        "label": "主动倾向",
+        "count": 5,
+        "totalPenalty": -44,
+        "avgPenalty": -8.8
+      },
+      {
+        "label": "场合",
+        "count": 3,
+        "totalPenalty": -15,
+        "avgPenalty": -5
+      },
+      {
+        "label": "正在专心完成目标",
+        "count": 1,
+        "totalPenalty": -10,
+        "avgPenalty": -10
+      }
+    ]
+  },
+  "goals": {
+    "created": 28,
+    "completed": 22,
+    "expiredOrUnfinished": 0,
+    "topUnfinishedReasons": []
+  },
+  "dialogueChecks": {
+    "totalDialogues": 16,
+    "firstChats": 9,
+    "violationCount": 0,
+    "violationsByType": [],
+    "violations": []
+  }
+}

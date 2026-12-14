@@ -3,7 +3,8 @@
 > **实验内核**：`xunme1/AI_campus` `main` 分支 [`690df8a`](https://github.com/xunme1/AI_campus/commit/690df8ac68ea5cc0f15b4b3c4684b7630c22cbec)（含 PR #1 合并及中文地点映射、回退口径与末帧采集修复）  
 > **仿真模型**：`deepseek-chat`（OpenAI 兼容接口，`maxConcurrency=3`）  
 > **Judge 模型**：`deepseek-chat`（`temperature=0`，结构化 JSON 4 维打分 + 幻觉分类）  
-> **控制变量**：统一连续仿真 **3 个校园日**（周一 07:30 起共 432 帧，覆盖记忆积累、周二摄影展、周三拿铁与跨天约定）、统一随机种子 `seed=1`、同一版本内核。
+> **控制变量**：统一连续仿真 **3 个校园日**（周一 07:30 起共 432 帧，覆盖记忆积累、周二摄影展、周三拿铁与跨天约定）、统一随机种子 `seed=1`、同一版本内核。  
+> **原始轨迹归档**：3 组实验完整产物（含对话轨迹 `dialogues.json`、行为决策日志 `decisions.json`、误差归因与 Judge 逐条打分）均归档于 [`docs/eval-results/`](./eval-results/)（`formal-v1-llm-baseline-d3`、`formal-v1-llm-hybrid-d3`、`formal-share-high-llm-baseline-d3`）。
 
 ---
 
