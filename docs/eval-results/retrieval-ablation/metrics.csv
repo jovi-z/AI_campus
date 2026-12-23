@@ -1,0 +1,17 @@
+scope,strategy,recall@6,hit@6,mrr@6,ndcg@6,latency_ms
+overall,baseline,0.0633,0.1333,0.0722,0.049,0.0679
+overall,hybrid-bm25,0.8644,1.0,0.9444,0.8611,2.5221
+overall,hybrid-embedding,0.9572,1.0,0.9333,0.8982,16.9588
+overall,hybrid-dual,0.9089,1.0,0.9833,0.911,22.5842
+A_exact,baseline,0.05,0.1,0.0333,0.0307,0.0605
+A_exact,hybrid-bm25,1.0,1.0,1.0,1.0,2.3572
+A_exact,hybrid-embedding,1.0,1.0,1.0,0.985,15.8189
+A_exact,hybrid-dual,1.0,1.0,1.0,1.0,18.6244
+B_paraphrase,baseline,0.1,0.2,0.0833,0.0692,0.0677
+B_paraphrase,hybrid-bm25,0.7333,1.0,0.95,0.7576,2.1359
+B_paraphrase,hybrid-embedding,0.8917,1.0,0.9333,0.8674,16.6443
+B_paraphrase,hybrid-dual,0.8667,1.0,1.0,0.8751,19.1325
+C_crossday,baseline,0.04,0.1,0.1,0.047,0.0753
+C_crossday,hybrid-bm25,0.86,1.0,0.8833,0.8256,3.0733
+C_crossday,hybrid-embedding,0.98,1.0,0.8667,0.8423,18.4131
+C_crossday,hybrid-dual,0.86,1.0,0.95,0.858,29.9957

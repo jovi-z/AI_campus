@@ -1,0 +1,129 @@
+{
+  "model": "BAAI/bge-small-zh-v1.5 (Xenova ONNX FP32, 512-dim, CPU)",
+  "corpus_size": 44,
+  "query_count": 30,
+  "top_k": 6,
+  "corpus_encode_ms": 771.8,
+  "overall": {
+    "baseline": {
+      "recall@6": 0.0633,
+      "hit@6": 0.1333,
+      "mrr@6": 0.0722,
+      "ndcg@6": 0.049,
+      "latency_ms": 0.0679
+    },
+    "hybrid-bm25": {
+      "recall@6": 0.8644,
+      "hit@6": 1.0,
+      "mrr@6": 0.9444,
+      "ndcg@6": 0.8611,
+      "latency_ms": 2.5221
+    },
+    "hybrid-embedding": {
+      "recall@6": 0.9572,
+      "hit@6": 1.0,
+      "mrr@6": 0.9333,
+      "ndcg@6": 0.8982,
+      "latency_ms": 16.9588
+    },
+    "hybrid-dual": {
+      "recall@6": 0.9089,
+      "hit@6": 1.0,
+      "mrr@6": 0.9833,
+      "ndcg@6": 0.911,
+      "latency_ms": 22.5842
+    }
+  },
+  "by_category": {
+    "A_exact": {
+      "baseline": {
+        "recall@6": 0.05,
+        "hit@6": 0.1,
+        "mrr@6": 0.0333,
+        "ndcg@6": 0.0307,
+        "latency_ms": 0.0605
+      },
+      "hybrid-bm25": {
+        "recall@6": 1.0,
+        "hit@6": 1.0,
+        "mrr@6": 1.0,
+        "ndcg@6": 1.0,
+        "latency_ms": 2.3572
+      },
+      "hybrid-embedding": {
+        "recall@6": 1.0,
+        "hit@6": 1.0,
+        "mrr@6": 1.0,
+        "ndcg@6": 0.985,
+        "latency_ms": 15.8189
+      },
+      "hybrid-dual": {
+        "recall@6": 1.0,
+        "hit@6": 1.0,
+        "mrr@6": 1.0,
+        "ndcg@6": 1.0,
+        "latency_ms": 18.6244
+      }
+    },
+    "B_paraphrase": {
+      "baseline": {
+        "recall@6": 0.1,
+        "hit@6": 0.2,
+        "mrr@6": 0.0833,
+        "ndcg@6": 0.0692,
+        "latency_ms": 0.0677
+      },
+      "hybrid-bm25": {
+        "recall@6": 0.7333,
+        "hit@6": 1.0,
+        "mrr@6": 0.95,
+        "ndcg@6": 0.7576,
+        "latency_ms": 2.1359
+      },
+      "hybrid-embedding": {
+        "recall@6": 0.8917,
+        "hit@6": 1.0,
+        "mrr@6": 0.9333,
+        "ndcg@6": 0.8674,
+        "latency_ms": 16.6443
+      },
+      "hybrid-dual": {
+        "recall@6": 0.8667,
+        "hit@6": 1.0,
+        "mrr@6": 1.0,
+        "ndcg@6": 0.8751,
+        "latency_ms": 19.1325
+      }
+    },
+    "C_crossday": {
+      "baseline": {
+        "recall@6": 0.04,
+        "hit@6": 0.1,
+        "mrr@6": 0.1,
+        "ndcg@6": 0.047,
+        "latency_ms": 0.0753
+      },
+      "hybrid-bm25": {
+        "recall@6": 0.86,
+        "hit@6": 1.0,
+        "mrr@6": 0.8833,
+        "ndcg@6": 0.8256,
+        "latency_ms": 3.0733
+      },
+      "hybrid-embedding": {
+        "recall@6": 0.98,
+        "hit@6": 1.0,
+        "mrr@6": 0.8667,
+        "ndcg@6": 0.8423,
+        "latency_ms": 18.4131
+      },
+      "hybrid-dual": {
+        "recall@6": 0.86,
+        "hit@6": 1.0,
+        "mrr@6": 0.95,
+        "ndcg@6": 0.858,
+        "latency_ms": 29.9957
+      }
+    }
+  }
+}

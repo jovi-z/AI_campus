@@ -4,7 +4,7 @@
 > **仿真模型**：`deepseek-chat`（OpenAI 兼容接口，`maxConcurrency=3`）  
 > **Judge 模型**：`deepseek-chat`（`temperature=0`，结构化 JSON 4 维打分 + 幻觉分类）  
 > **控制变量**：统一连续仿真 **3 个校园日**（周一 07:30 起共 432 帧，覆盖记忆积累、周二摄影展、周三拿铁与跨天约定）、统一随机种子 `seed=1`、同一版本内核。  
-> **原始轨迹归档**：3 组实验完整产物（含对话轨迹 `dialogues.json`、行为决策日志 `decisions.json`、误差归因与 Judge 逐条打分）均归档于 [`docs/eval-results/`](./eval-results/)（`formal-v1-llm-baseline-d3`、`formal-v1-llm-hybrid-d3`、`formal-share-high-llm-baseline-d3`）。
+> **原始轨迹归档**：3 组实验完整产物（含对话轨迹 `dialogues.json`、行为决策日志 `decisions.json`、误差归因与 Judge 逐条打分）均归档于 [`docs/eval-results/`](./eval-results/)（`formal-v1-llm-baseline-d3`、`formal-v1-llm-hybrid-d3`、`formal-share-high-llm-baseline-d3`）；离线 4 路 Embedding 检索消融结果归档于 [`docs/eval-results/retrieval-ablation/`](./eval-results/retrieval-ablation/)。
 
 ---
 
@@ -101,6 +101,21 @@ pnpm eval:analyze -- --dir=.local/eval/<run-dir> --judge=on
 | 主动倾向偏低 | 11 次 / -82 | 8 次 / -66 | 5 次 / -44 |
 | 近两小时交谈冷却 | 2 次 / -36 | 5 次 / -69 | 5 次 / -57 |
 
+### 5. 补充实验 C：本地 Embedding 与双路融合检索消融（`BAAI/bge-small-zh-v1.5`）
+为定量检验 BM25 的词面局限与向量检索收益，从 `formal-v1-llm-hybrid-d3` 真实轨迹中抽取 **44 条真实校园记忆**（保留原始 `priority`、`day`、`tick`、`importance`），构造 **30 条分层查询**（A 类精确实体 10 条、B 类同义改写 10 条、C 类跨日亲历竞争 10 条），在本地 CPU 上基于 `onnxruntime` 运行 `BAAI/bge-small-zh-v1.5`（512 维 FP32，零云端 API 费用），与原版及 BM25 在统一 Top-6 口径下横向对比（复现脚本：[`scripts/eval-retrieval-embedding.py`](../scripts/eval-retrieval-embedding.py)）：
+
+| 检索策略（Top-6） | 总体 `Recall@6` | 总体 `MRR@6` | 总体 `NDCG@6` | A 类实体 `NDCG@6` | B 类同义 `Recall@6` / `NDCG@6` | C 类跨日 `MRR@6` / `NDCG@6` | 单次查询耗时 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `baseline`（固定优先级+时间倒序） | 0.0633 | 0.0722 | 0.0490 | 0.0307 | 0.1000 / 0.0692 | 0.1000 / 0.0470 | 0.07 ms |
+| `hybrid-bm25`（已上线零依赖方案） | 0.8644 | 0.9444 | 0.8611 | **1.0000** | 0.7333 / 0.7576 | 0.8833 / 0.8256 | **2.52 ms** |
+| `hybrid-embedding`（BGE-small-zh） | **0.9572** | 0.9333 | 0.8982 | 0.9850 | **0.8917** / 0.8674 | 0.8667 / 0.8423 | 16.96 ms |
+| `hybrid-dual`（BM25+BGE 双路融合） | 0.9089 | **0.9833** | **0.9110** | **1.0000** | 0.8667 / **0.8751** | **0.9500** / **0.8580** | 22.58 ms |
+
+- **关键发现**：
+  1. **纯时间倒序在多日记忆累积下必然失效**：当候选池达到 44 条时，`baseline` 的 Top-6 几乎被当天无关三餐与日程占满（总体 `Recall@6` 仅 `0.0633`），从机理上解释了长周期运行中“遗漏跨日亲历记录”的根因。
+  2. **专有名词场景 BM25 已达上限，同义改写场景 Embedding 显著补齐**：在 A 类精确实体查询上，`hybrid-bm25` 以 **2.52 ms** 耗时拿到 `1.0000` 满分；但在 B 类同义改写查询（如“室外有氧运动组织锻炼身体”→ 召回第 1 天 `跑团招新 · 三公里慢跑`；“手绘画图和室内光线设计”→ 召回《建筑采光与空间速写》）上，BM25 `Recall@6` 降至 `0.7333`，而 `hybrid-embedding` 将其拉升 **+15.84 个百分点至 `0.8917`**。
+  3. **双路融合（`hybrid-dual`）综合排序最优**：纯 Embedding 在个别餐食/跨日查询上容易被泛语义近邻干扰（如 `B02` 首位排入近期“玉米浓汤”而非“酸汤鱼粉”），而 `BM25 + Embedding` 双路融合同时保留了字面精确锚点与语义泛化能力，取得四组最高的 **`MRR@6 = 0.9833`** 与 **`NDCG@6 = 0.9110`**（CPU 约 22.6 ms/次，具备工程落地可行性）。
+
 ---
 
 ## 四、精选真实对话 Case Study（均来自 `hybrid` 组第 2 天）
@@ -123,7 +138,7 @@ pnpm eval:analyze -- --dir=.local/eval/<run-dir> --judge=on
 
 ## 五、方法局限与未来工作
 
-1. **检索词面局限**：当前 `hybrid` 采用零外部依赖的中文 1/2-gram BM25 词项相关性，具备确定性可复现、零额外 API 成本与延迟的优势，但无法匹配字面完全不同的同义改写（如“慢跑”与“去操场锻炼”）；未来可升级为 `BM25 + Embedding` 双路混合召回。
+1. **检索方案的线上落地与演进**：当前线上引擎采用零外部依赖的中文 1/2-gram BM25 三因子检索（单次仅 2.52 ms，在精确实体查询上已达 `NDCG@6 = 1.00`）；补充实验 C 已在本地 ONNX `BAAI/bge-small-zh-v1.5` 上定量证实 `BM25 + Embedding` 双路融合可将同义改写召回率提升 +13.34 个百分点、综合 `NDCG@6` 提升至 `0.9110`，后续可将轻量化 ONNX 双路召回接入在线仿真内核做端到端验证。
 2. **Judge 自我偏置与样本规模**：本次生成与评测均使用 `deepseek-chat`（`temperature=0`），存在潜在 Self-Preference Bias，且单种子 3 天样本量有限（46 场对话）；后续可用 `--judge-model` 接入异构模型交叉评审并扩展至多随机种子与 6 天全周期。
 
 ---
