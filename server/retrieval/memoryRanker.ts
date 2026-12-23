@@ -1,6 +1,6 @@
 import { TICKS_PER_DAY } from '../../src/shared/simContracts'
 
-export type MemoryStrategy = 'baseline' | 'hybrid'
+export type MemoryStrategy = 'baseline' | 'hybrid' | 'embedding' | 'dual'
 
 export interface MemoryCandidate {
   priority: number
@@ -37,9 +37,10 @@ const BM25_K1 = 1.5
 const BM25_B = 0.75
 
 export function resolveMemoryStrategy(explicit?: MemoryStrategy): MemoryStrategy {
-  if (explicit === 'baseline' || explicit === 'hybrid') return explicit
+  if (explicit === 'baseline' || explicit === 'hybrid' || explicit === 'embedding' || explicit === 'dual') return explicit
   const envVal = process.env.CAMPUS_MEMORY_STRATEGY?.trim().toLowerCase()
-  return envVal === 'hybrid' ? 'hybrid' : 'baseline'
+  if (envVal === 'hybrid' || envVal === 'embedding' || envVal === 'dual') return envVal
+  return 'baseline'
 }
 
 /**
@@ -157,6 +158,80 @@ export function rankHybrid<T extends MemoryCandidate>(candidates: readonly T[], 
       recency,
       importance,
     }
+  })
+
+  ranked.sort((a, b) => {
+    const aPinned = a.priority <= -1 ? 0 : 1
+    const bPinned = b.priority <= -1 ? 0 : 1
+    if (aPinned !== bPinned) return aPinned - bPinned
+    if (aPinned === 0 && a.priority !== b.priority) return a.priority - b.priority
+    return (Math.abs(b.score - a.score) > 1e-9 ? b.score - a.score : 0)
+      || a.priority - b.priority
+      || b.day - a.day
+      || b.tick - a.tick
+  })
+
+  return ranked
+}
+
+export function cosineSimilarity(a: readonly number[], b: readonly number[]): number {
+  const len = Math.min(a.length, b.length)
+  if (len === 0) return 0
+  let dot = 0
+  let normA = 0
+  let normB = 0
+  for (let i = 0; i < len; i++) {
+    dot += a[i] * b[i]
+    normA += a[i] * a[i]
+    normB += b[i] * b[i]
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB)
+  return denom > 1e-12 ? dot / denom : 0
+}
+
+export function normalizeCosines(values: readonly number[]): number[] {
+  if (values.length === 0) return []
+  let lo = Infinity
+  let hi = -Infinity
+  for (const v of values) {
+    if (v < lo) lo = v
+    if (v > hi) hi = v
+  }
+  if (hi - lo <= 1e-9) return values.map(() => 0)
+  return values.map(v => (v - lo) / (hi - lo))
+}
+
+/**
+ * Dual-path tri-factor memory ranking combining BM25 lexical relevance and dense Embedding cosine similarity:
+ *   rel = bm25Weight * BM25_norm + (1 - bm25Weight) * Cosine_norm
+ *   score = w_rel * rel + w_rec * exp_decay + w_imp * importance
+ * Set bm25Weight = 0 for pure embedding mode, or 0.5 for balanced BM25 + Embedding dual-path fusion.
+ */
+export function rankDualHybrid<T extends MemoryCandidate>(
+  candidates: readonly T[],
+  context: RankContext,
+  queryEmbedding: readonly number[],
+  candidateEmbeddings: readonly (readonly number[])[],
+  bm25Weight = 0.5,
+): (T & RankedMemoryCandidate)[] {
+  if (candidates.length === 0) return []
+  const weights = context.weights ?? DEFAULT_WEIGHTS
+  const halfLifeHours = context.halfLifeHours ?? DEFAULT_HALF_LIFE_HOURS
+  const currentTick = context.tick ?? (TICKS_PER_DAY - 1)
+  const alpha = Math.max(0, Math.min(1, bm25Weight))
+
+  const bm25Scores = alpha > 0
+    ? computeBm25Scores(tokenize(context.query), candidates.map(c => tokenize(c.text)))
+    : candidates.map(() => 0)
+  const cosRaw = candidates.map((_, idx) => cosineSimilarity(queryEmbedding, candidateEmbeddings[idx] ?? []))
+  const cosNorm = normalizeCosines(cosRaw)
+
+  const ranked = candidates.map((candidate, idx) => {
+    const relevance = alpha * bm25Scores[idx] + (1 - alpha) * cosNorm[idx]
+    const recency = recencyScore(candidate.day, candidate.tick, context.day, currentTick, halfLifeHours)
+    const importance = candidate.importance ?? defaultImportance(candidate.priority)
+    const score = weights.relevance * relevance + weights.recency * recency + weights.importance * importance
+    return { ...candidate, score, relevance, recency, importance }
   })
 
   ranked.sort((a, b) => {

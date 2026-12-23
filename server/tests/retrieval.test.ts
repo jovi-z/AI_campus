@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { defaultPersonas } from '../../src/shared/students'
-import { selectMemories } from '../decisions'
+import { selectMemories, selectMemoriesAsync } from '../decisions'
+import { dialogueGist } from '../dialogueRecall'
 import { CampusSimulationEngine } from '../engine'
-import { rankBaseline, rankHybrid, resolveMemoryStrategy, tokenize } from '../retrieval/memoryRanker'
+import { compressDialogueQaPreserving, resolveGistStrategy } from '../retrieval/dialogueCompressor'
+import type { EmbeddingProvider } from '../retrieval/embeddingProvider'
+import { rankBaseline, rankDualHybrid, rankHybrid, resolveMemoryStrategy, tokenize } from '../retrieval/memoryRanker'
 
 const [a, b, c] = defaultPersonas
 const local = { sparse: true, startTick: 0, stateDir: null, recordingsDir: null, env: {}, rng: () => 1 }
@@ -65,6 +68,7 @@ test('selectMemories in hybrid mode recalls goal-relevant memories while preserv
   const engine = await CampusSimulationEngine.create(local)
   t.after(() => engine.dispose())
   const s = engine.students[0]
+  s.goals = []
   const memory = engine.memory
 
   // Add unrelated newer memories in current locale so baseline pushes older relevant memory out of Top-6.
@@ -150,4 +154,92 @@ test('selectMemories in hybrid mode recalls goal-relevant memories while preserv
   })
   const cafeHybrid = selectMemories(memory, s, 2, 'indoor_flower_cafe', undefined, 50, { strategy: 'hybrid' })
   assert.ok(cafeHybrid.some(line => line.includes('花房咖啡厅')))
+})
+
+test('compressDialogueQaPreserving keeps substantive answers intact and strips greetings', () => {
+  const lines = [
+    { speakerId: a.id, text: '早上好，刚吃完？我吃的青菜汤面。' },
+    { speakerId: b.id, text: '早，我也是。你上次在图书馆找的那本采样实务找到了吗？' },
+    { speakerId: a.id, text: '找到了，昨天下午在二楼借到了《湖泊生态与水质采样实务》，正拿它整理镜湖水样笔记。' },
+    { speakerId: b.id, text: '好的，那我先走啦，回头见。' },
+  ]
+  const qa = compressDialogueQaPreserving(lines, a.id)
+  assert.ok(qa)
+  assert.ok(qa.includes('《湖泊生态与水质采样实务》'))
+  assert.ok(qa.includes('找到了'))
+  assert.ok(qa.length <= 110)
+
+  const viaGist = dialogueGist(lines, a.id, 'qa-preserving')
+  assert.equal(viaGist, qa)
+  assert.equal(resolveGistStrategy('qa-preserving'), 'qa-preserving')
+})
+
+test('rankDualHybrid combines BM25 and Embedding scores while pinning strong evidence', () => {
+  const candidates = [
+    { priority: -1, day: 1, tick: 10, text: '交谈自述 · 对方提及找书进展' },
+    { priority: 2, day: 3, tick: 50, text: '在走廊整理书包和水杯' },
+    { priority: 2, day: 2, tick: 30, text: '在操场参加了30分钟跑团慢跑活动' },
+  ]
+  // Query has zero lexical overlap with candidate[2], but high cosine similarity
+  const queryVec = [1, 0, 0]
+  const candVecs = [
+    [0, 1, 0],
+    [0, 0, 1],
+    [0.98, 0.1, 0],
+  ]
+  const ranked = rankDualHybrid(candidates, { day: 3, tick: 60, query: '室外有氧锻炼' }, queryVec, candVecs, 0.5)
+  assert.equal(ranked[0].priority, -1) // pinned strong evidence stays first
+  assert.equal(ranked[1].text, '在操场参加了30分钟跑团慢跑活动')
+})
+
+test('selectMemoriesAsync uses embeddingProvider in dual mode and gracefully falls back to BM25 on error', async t => {
+  const engine = await CampusSimulationEngine.create(local)
+  t.after(() => engine.dispose())
+  const s = engine.students[0]
+  s.goals = []
+  const memory = engine.memory
+
+  for (let i = 0; i < 7; i++) {
+    memory.recordEnvironment(a.id, {
+      day: 1, tick: 30 + i, locale: library, eventId: 'idle',
+      summary: `在窗边翻看普通草稿本编号${i}`, details: {},
+    })
+  }
+  memory.recordEnvironment(a.id, {
+    day: 1, tick: 5, locale: 'outdoor_sports_field', eventId: 'idle',
+    summary: '在操场参加了三公里慢跑跑团', details: {},
+  })
+
+  const mockProvider: EmbeddingProvider = {
+    model: 'mock-bge',
+    async embed(texts) {
+      return texts.map(txt => (txt.includes('锻炼') || txt.includes('慢跑') ? [1, 0] : [0, 1]))
+    },
+  }
+  const embeddingResult = await selectMemoriesAsync(memory, s, 2, library, undefined, 50, {
+    strategy: 'embedding',
+    query: '想找室外有氧锻炼',
+    embeddingProvider: mockProvider,
+  })
+  assert.ok(embeddingResult.some(line => line.includes('慢跑跑团')))
+
+  const dualResult = await selectMemoriesAsync(memory, s, 2, 'outdoor_road_01', undefined, 50, {
+    strategy: 'dual',
+    query: '想找室外有氧锻炼',
+    embeddingProvider: mockProvider,
+  })
+  assert.ok(dualResult.some(line => line.includes('慢跑跑团')))
+
+  const failingProvider: EmbeddingProvider = {
+    model: 'failing-bge',
+    async embed() {
+      throw new Error('simulated network failure')
+    },
+  }
+  const fallbackResult = await selectMemoriesAsync(memory, s, 2, library, undefined, 50, {
+    strategy: 'dual',
+    query: '三公里慢跑 跑团',
+    embeddingProvider: failingProvider,
+  })
+  assert.ok(fallbackResult.some(line => line.includes('慢跑跑团')))
 })

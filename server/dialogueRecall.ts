@@ -1,6 +1,7 @@
 import type { StudentPersona } from '../src/shared/students'
 import type { DialogueMemory, MemoryStore } from './memoryStore'
 import { unsupportedAttendance } from './activityEvidence'
+import { compressDialogueQaPreserving, resolveGistStrategy, type GistStrategy } from './retrieval/dialogueCompressor'
 import { assumesSameLesson, classContext, meetingConflict, meetingsWith } from './socialEvidence'
 
 type Line = { speakerId: string; text: string }
@@ -120,7 +121,10 @@ export function reversesTask(line: string, selfId: string, reports: Report[]) {
 
 /** Keep the topic and a substantive reply, skipping pleasantries. The raw
  * transcript remains untouched in the handbook. */
-export function dialogueGist(lines: readonly Line[], selfId: string) {
+export function dialogueGist(lines: readonly Line[], selfId: string, strategy?: GistStrategy) {
+  if (resolveGistStrategy(strategy) === 'qa-preserving') {
+    return compressDialogueQaPreserving(lines, selfId)
+  }
   const content = lines.filter((l, i) => l.text && (!filler.test(l.text) ||
     (i > 0 && question.test(lines[i - 1].text) && /^(嗯|好的?|行)[。！!]*$/.test(l.text))))
   if (!content.length) return

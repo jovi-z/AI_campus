@@ -11,7 +11,8 @@ import { redactText } from './safeText'
 import { isCurrentDish, mealAt } from './worldState'
 import { completedMeal, mealGap } from './meals'
 import { currentActivity } from './environment/calendar'
-import { rankBaseline, rankHybrid, resolveMemoryStrategy, type MemoryCandidate, type MemoryStrategy } from './retrieval/memoryRanker'
+import { rankBaseline, rankDualHybrid, rankHybrid, resolveMemoryStrategy, type MemoryCandidate, type MemoryStrategy } from './retrieval/memoryRanker'
+import type { EmbeddingProvider } from './retrieval/embeddingProvider'
 
 // Keep the observer's trace separate from what the student remembers.
 const redactors = new WeakMap<StudentKernelSnapshot, () => string[]>()
@@ -126,6 +127,8 @@ export function personalView(memory: MemoryStore, id: string) {
 export interface SelectMemoriesOptions {
   strategy?: MemoryStrategy
   query?: string
+  embeddingProvider?: EmbeddingProvider
+  dualBm25Weight?: number
 }
 
 const LOCALE_LABELS: Record<string, string> = {
@@ -160,8 +163,8 @@ function buildRetrievalQuery(locale: string, goals: { title: string; locale?: st
 
 /** Fixed priority (baseline) or BM25+recency+importance (hybrid). Never feed raw transcripts,
  * third party private conversations, or yesterday's menu back as present-day facts. */
-export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, day: number, locale: string,
-    peerId?: string, tick?: number, options?: SelectMemoriesOptions): string[] {
+function collectMemoryCandidates(memory: MemoryStore, s: StudentKernelSnapshot, day: number, locale: string,
+    peerId?: string, tick?: number, customQuery?: string) {
   const { mask, dialogues, recall } = personalView(memory, s.id)
   const goals = s.goals?.filter(g => g.status === 'pending' || g.status === 'active') ?? []
   const candidates: MemoryCandidate[] = []
@@ -241,14 +244,12 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
     candidates.push({ priority: evPriority, day: event.day, tick: event.tick, text,
       importance: visited ? 0.78 : evPriority <= 2 ? 0.55 : 0.35 })
   }
-  const strategy = resolveMemoryStrategy(options?.strategy)
-  const ordered = strategy === 'hybrid'
-    ? rankHybrid(candidates, {
-        day,
-        tick,
-        query: buildRetrievalQuery(locale, goals, recentPerceptions, peerDialogues.slice(-2), options?.query),
-      })
-    : rankBaseline(candidates)
+  const query = buildRetrievalQuery(locale, goals, recentPerceptions, peerDialogues.slice(-2), customQuery)
+  return { candidates, query, mask }
+}
+
+function finalizeMemories(ordered: readonly MemoryCandidate[], memory: MemoryStore, s: StudentKernelSnapshot,
+    mask: (value: string) => string, peerId?: string): string[] {
   const chosen = new Map<string, string>()
   const dream = peerId ? undefined : memory.lastDream(s.id)
   let shared = 0
@@ -262,4 +263,42 @@ export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, da
   }
   if (dream) chosen.set('dream', '梦境印象（不能当成事实） · ' + mask(dream.summary).slice(0, 110))
   return [...chosen.values()]
+}
+
+/** Fixed priority (baseline) or BM25+recency+importance (hybrid). Never feed raw transcripts,
+ * third party private conversations, or yesterday's menu back as present-day facts. */
+export function selectMemories(memory: MemoryStore, s: StudentKernelSnapshot, day: number, locale: string,
+    peerId?: string, tick?: number, options?: SelectMemoriesOptions): string[] {
+  const { candidates, query, mask } = collectMemoryCandidates(memory, s, day, locale, peerId, tick, options?.query)
+  const strategy = resolveMemoryStrategy(options?.strategy)
+  const ordered = strategy !== 'baseline'
+    ? rankHybrid(candidates, { day, tick, query })
+    : rankBaseline(candidates)
+  return finalizeMemories(ordered, memory, s, mask, peerId)
+}
+
+/**
+ * Async memory selection supporting optional Embedding / Dual-Path (BM25 + Embedding) ranking.
+ * Gracefully falls back to synchronous BM25 hybrid ranking if no embeddingProvider is configured or on API error.
+ */
+export async function selectMemoriesAsync(memory: MemoryStore, s: StudentKernelSnapshot, day: number, locale: string,
+    peerId?: string, tick?: number, options?: SelectMemoriesOptions): Promise<string[]> {
+  const { candidates, query, mask } = collectMemoryCandidates(memory, s, day, locale, peerId, tick, options?.query)
+  const strategy = resolveMemoryStrategy(options?.strategy)
+  if (strategy === 'baseline') {
+    return finalizeMemories(rankBaseline(candidates), memory, s, mask, peerId)
+  }
+  if ((strategy === 'embedding' || strategy === 'dual') && options?.embeddingProvider && candidates.length > 0) {
+    try {
+      const texts = [query, ...candidates.map(c => c.text)]
+      const vectors = await options.embeddingProvider.embed(texts)
+      const [queryVec, ...candVecs] = vectors
+      const bm25Weight = strategy === 'embedding' ? 0 : (options.dualBm25Weight ?? 0.5)
+      const ordered = rankDualHybrid(candidates, { day, tick, query }, queryVec, candVecs, bm25Weight)
+      return finalizeMemories(ordered, memory, s, mask, peerId)
+    } catch {
+      // Graceful fallback to zero-dependency BM25 hybrid ranking
+    }
+  }
+  return finalizeMemories(rankHybrid(candidates, { day, tick, query }), memory, s, mask, peerId)
 }

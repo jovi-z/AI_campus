@@ -16,7 +16,8 @@ import type { MemoryStore } from './memoryStore'
 import type { RelationshipStore } from './relationships'
 import { SocialStore, type ActiveChatSession, type ChatInvitation as Invitation, type ChatLine, type SocialAppointment } from './socialStore'
 
-import { currentContext, knownPeer, logDecision, selectMemories } from './decisions'
+import { currentContext, knownPeer, logDecision, selectMemories, selectMemoriesAsync } from './decisions'
+import { createEmbeddingProviderFromEnv } from './retrieval/embeddingProvider'
 import { conversationHistory, dialogueGist, reversesTask } from './dialogueRecall'
 import { assumesSameLesson, classContext, greetingIssue, meetingConflict, meetingPoint, meetingsWith } from './socialEvidence'
 import { knowledgeIssue, spokenReference } from './spokenKnowledge'
@@ -271,9 +272,20 @@ export class SocialEngine {
   }
 
   private prompt(s: Student, peer: Student, locale: string, tick: number, score: number): SocialPromptInput {
+    const memories = selectMemories(this.memory, s, this.host.meta.day, locale, peer.id, tick)
+    return this.buildSocialPrompt(s, peer, locale, tick, score, memories)
+  }
+
+  private async promptAsync(s: Student, peer: Student, locale: string, tick: number, score: number): Promise<SocialPromptInput> {
+    const memories = await selectMemoriesAsync(this.memory, s, this.host.meta.day, locale, peer.id, tick, {
+      embeddingProvider: createEmbeddingProviderFromEnv(),
+    })
+    return this.buildSocialPrompt(s, peer, locale, tick, score, memories)
+  }
+
+  private buildSocialPrompt(s: Student, peer: Student, locale: string, tick: number, score: number, memories: string[]): SocialPromptInput {
     const known = knownPeer(this.memory, s.id, peer.id)
     const state = currentContext(this.memory, s, this.host.meta.day, tick)
-    const memories = selectMemories(this.memory, s, this.host.meta.day, locale, peer.id, tick)
     const played = this.sharedHobby(s, peer)
     if (played) memories.unshift('第' + played.day + '天和眼前同学一起' + hobbyActions[played.hobby] + '。')
     const finished = this.justFinished(s, locale)
@@ -383,8 +395,8 @@ export class SocialEngine {
     const ids = { initiatorId: a.id, responderId: b.id }
     this.store.markAttempt(a.id, b.id, day, tick)
     const first = this.willingness(a, b, locale, true), second = this.willingness(b, a, locale, false)
-    const prompt = this.prompt(a, b, locale, tick, first.score)
-    const replyPrompt = this.prompt(b, a, locale, tick, second.score)
+    const prompt = await this.promptAsync(a, b, locale, tick, first.score)
+    const replyPrompt = await this.promptAsync(b, a, locale, tick, second.score)
     const count = Math.min(prompt.count, replyPrompt.count)
     const readiness = Math.min(first.score, second.score)
     const stageLimit = !count ? 4 : count < 3 ? 6 : 8
@@ -623,7 +635,7 @@ export class SocialEngine {
       return
     }
     const { pitch, title, day, startTick, durationSlots, locale, activityEventId } = offer
-    const prompt = this.heard(this.prompt(peer, s, chat.locale, tick, chat.scores?.[peer.id] ?? socialRules.talk), s, chat.lines)
+    const prompt = this.heard(await this.promptAsync(peer, s, chat.locale, tick, chat.scores?.[peer.id] ?? socialRules.talk), s, chat.lines)
     prompt.meetingLocale = locale
     const today = day === chat.day
     const hobby = activityEventId === 'hobby_together' ? hobbyByDorm[locale] : undefined
@@ -703,7 +715,7 @@ export class SocialEngine {
           this.host.runSignal().throwIfAborted()
           continue
         }
-        const input = this.heard(this.prompt(s, peer, chat.locale, tick, chat.scores?.[s.id] ?? socialRules.talk), peer, chat.lines)
+        const input = this.heard(await this.promptAsync(s, peer, chat.locale, tick, chat.scores?.[s.id] ?? socialRules.talk), peer, chat.lines)
         const agreement = chat.appointmentIds.at(-1)
         if (agreement) input.meetingLocale = this.store.appointment(agreement)?.locale
         const finalLine = s === b && round === chat.maxRounds

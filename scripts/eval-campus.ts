@@ -110,9 +110,14 @@ function parseArgs(argv: string[]): CliOptions {
   }
 
   const strategyRaw = args.get('memory-strategy') ?? 'baseline'
-  if (strategyRaw !== 'baseline' && strategyRaw !== 'hybrid') {
-    throw new Error(`Invalid --memory-strategy="${strategyRaw}". Expected "baseline" or "hybrid".`)
+  if (strategyRaw !== 'baseline' && strategyRaw !== 'hybrid' && strategyRaw !== 'embedding' && strategyRaw !== 'dual') {
+    throw new Error(`Invalid --memory-strategy="${strategyRaw}". Expected "baseline", "hybrid", "embedding", or "dual".`)
   }
+  const gistStrategyRaw = args.get('gist-strategy')
+  if (gistStrategyRaw !== undefined && gistStrategyRaw !== 'baseline' && gistStrategyRaw !== 'qa-preserving') {
+    throw new Error(`Invalid --gist-strategy="${gistStrategyRaw}". Expected "baseline" or "qa-preserving".`)
+  }
+  if (gistStrategyRaw) process.env.CAMPUS_GIST_STRATEGY = gistStrategyRaw
 
   const days = Number(args.get('days') ?? '1')
   if (!Number.isInteger(days) || days < 1) {

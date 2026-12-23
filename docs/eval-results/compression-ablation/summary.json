@@ -1,0 +1,30 @@
+{
+  "totalDialogues": 46,
+  "runs": [
+    "formal-v1-llm-baseline-d3",
+    "formal-v1-llm-hybrid-d3",
+    "formal-share-high-llm-baseline-d3"
+  ],
+  "strategies": {
+    "baseline": {
+      "dialogues": 46,
+      "qaDialogues": 44,
+      "avgGistChars": 90.4348,
+      "avgCompressionRatio": 0.7011,
+      "bestAnswerBigramRetention": 0.8874,
+      "answerFullTruncationRate": 0.5227,
+      "entityRetentionRate": 0.7045,
+      "within110LimitRate": 1
+    },
+    "qa-preserving": {
+      "dialogues": 46,
+      "qaDialogues": 44,
+      "avgGistChars": 65.1087,
+      "avgCompressionRatio": 0.5142,
+      "bestAnswerBigramRetention": 0.9662,
+      "answerFullTruncationRate": 0,
+      "entityRetentionRate": 0.8126,
+      "within110LimitRate": 1
+    }
+  }
+}

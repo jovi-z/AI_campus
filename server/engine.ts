@@ -37,7 +37,8 @@ import { discoverAtFinish, interact, isSpecialOrder, visitAt } from './environme
 import { migrateSeedNotices, prunePerceptions, readActivity, senseEnvironment } from './environment/perception'
 import { CONCERT_STAGE } from '../src/shared/activities'
 import { dream_consolidate } from './dream'
-import { currentContext, logDecision, personalView, protectLog, selectMemories } from './decisions'
+import { currentContext, logDecision, personalView, protectLog, selectMemoriesAsync } from './decisions'
+import { createEmbeddingProviderFromEnv } from './retrieval/embeddingProvider'
 import { mealEvent, urgentMeal } from './meals'
 import { needsBreak } from './needs'
 import { pauseReached, pauseTarget } from './autoPause'
@@ -700,7 +701,9 @@ export class CampusSimulationEngine {
         fallback: undefined, recollections: undefined }
     }
     const view = personalView(this.memory, student.id)
-    const recollections = selectMemories(this.memory, student, ctx.day, ctx.currLocale, undefined, ctx.currTick)
+    const recollections = await selectMemoriesAsync(this.memory, student, ctx.day, ctx.currLocale, undefined, ctx.currTick, {
+      embeddingProvider: createEmbeddingProviderFromEnv(),
+    })
     const world = this.getWorldState()
     world.timetable = world.timetable.filter(course => course.targetStudentIds.includes(student.id))
       .map(course => ({ ...course, topic: '' }))
